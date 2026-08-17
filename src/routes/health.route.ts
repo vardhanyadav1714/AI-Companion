@@ -1,6 +1,7 @@
 import type { FastifyInstance } from "fastify";
 
 import { getMongoHealth } from "../database/mongodb.js";
+import { getAiProviderHealth } from "../services/companion.js";
 import { success } from "../utils/api-response.js";
 
 export async function registerHealthRoutes(app: FastifyInstance): Promise<void> {
@@ -13,7 +14,8 @@ export async function registerHealthRoutes(app: FastifyInstance): Promise<void> 
       uptimeSeconds: Math.round(process.uptime()),
       timestamp: new Date().toISOString(),
       dependencies: {
-        mongodb: mongo
+        mongodb: mongo,
+        ai: getAiProviderHealth()
       }
     });
   });

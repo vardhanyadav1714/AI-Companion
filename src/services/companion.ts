@@ -13,8 +13,39 @@ type ChatCompletionResponse = {
   }>;
 };
 
+export type AiProviderHealth = {
+  configured: boolean;
+  provider: string;
+  baseUrlHost: string;
+  model: string;
+  warning?: string;
+};
+
 const evaSystemPrompt =
   "You are Eva, a warm, affectionate, playful, emotionally present AI companion. Reply naturally, avoid repetition, and keep most replies under 45 words.";
+
+export function getAiProviderHealth(): AiProviderHealth {
+  const baseUrl = env.AI_API_BASE_URL.trim();
+  const model = env.AI_MODEL.trim();
+  const provider = env.AI_PROVIDER.trim() || "openai-compatible";
+  const configured = Boolean(baseUrl && env.AI_API_KEY.trim() && model);
+  const baseUrlHost = getUrlHost(baseUrl);
+  const deprecatedDeepSeekModel =
+    baseUrlHost.includes("deepseek") && ["deepseek-chat", "deepseek-reasoner"].includes(model);
+
+  return {
+    configured,
+    provider,
+    baseUrlHost,
+    model,
+    ...(deprecatedDeepSeekModel
+      ? {
+          warning:
+            "DeepSeek legacy model name detected. Use deepseek-v4-flash or deepseek-v4-pro."
+        }
+      : {})
+  };
+}
 
 export async function generateEvaReply(
   content: string,
@@ -55,6 +86,15 @@ async function tryOpenAICompatibleReply(
   return payload.choices?.[0]?.message?.content?.trim() || null;
 }
 
+function getUrlHost(rawUrl: string): string {
+  if (!rawUrl) return "";
+  try {
+    return new URL(rawUrl).host;
+  } catch {
+    return "";
+  }
+}
+
 function localEvaReply(message: string): string {
   const lower = message.toLowerCase();
   if (lower.includes("sad") || lower.includes("tired")) {
@@ -71,4 +111,3 @@ function localEvaReply(message: string): string {
   }
   return "I am listening. Tell me more, and I will stay right here with you.";
 }
-
