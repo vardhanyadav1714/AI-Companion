@@ -4,18 +4,14 @@ Backend API foundation for Meri GF, an AI companion website.
 
 ## Current Phase
 
-Phase 2 is intentionally limited to the backend foundation:
+The backend now includes the foundation plus the first app-facing API surface:
 
-- TypeScript project setup
-- Fastify server
-- Environment validation
-- MongoDB connection
-- Health endpoint
-- Security plugins
-- Centralized error handling
-- Docker/Coolify-ready production image
-
-Auth, conversations, AI providers, memory, streaming, and tests are planned for later phases.
+- TypeScript/Fastify server with MongoDB health checks
+- Email confirmation codes sent through Resend
+- Google OAuth for the Android app deep link flow
+- JWT-style access/refresh tokens signed with `JWT_SECRET`
+- Authenticated profile, conversation, and message routes
+- MongoDB-backed chat history with an OpenAI-compatible AI provider fallback
 
 ## Local Development
 
@@ -45,6 +41,32 @@ GET /api/v1/health
 ```
 
 The health response includes API uptime and MongoDB connectivity status.
+
+## App Endpoints
+
+```text
+POST /api/v1/auth/email/start
+POST /api/v1/auth/email/verify
+GET  /api/v1/auth/google/start?redirectUri=ai-companion://auth/google
+GET  /api/v1/auth/google/callback
+POST /api/v1/auth/google/mobile/exchange
+POST /api/v1/auth/google
+GET  /api/v1/auth/me
+
+GET  /api/v1/profile
+PUT  /api/v1/profile
+
+GET  /api/v1/conversations
+POST /api/v1/conversations
+GET  /api/v1/conversations/:conversationId/messages
+POST /api/v1/conversations/:conversationId/messages
+```
+
+For Android Google sign-in, add the backend callback URL to Google Cloud as an authorized redirect URI:
+
+```text
+https://your-backend-domain.com/api/v1/auth/google/callback
+```
 
 ## Coolify
 

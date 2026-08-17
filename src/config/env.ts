@@ -8,6 +8,7 @@ const envSchema = z.object({
   PORT: z.coerce.number().int().positive().default(4000),
   HOST: z.string().default("0.0.0.0"),
   LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"]).default("info"),
+  PUBLIC_API_BASE_URL: z.union([z.string().url(), z.literal("")]).default(""),
 
   MONGODB_URI: z.string().min(1, "MONGODB_URI is required"),
   MONGODB_DATABASE: z.string().min(1, "MONGODB_DATABASE is required"),
