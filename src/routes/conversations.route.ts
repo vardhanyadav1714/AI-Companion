@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyRequest } from "fastify";
-import { Types } from "mongoose";
+import mongoose from "mongoose";
 import { z } from "zod";
 
 import { AppError } from "../errors/app-error.js";
@@ -134,7 +134,7 @@ export async function registerConversationRoutes(app: FastifyInstance): Promise<
 }
 
 async function ensureConversation(userId: string, conversationId: string): Promise<void> {
-  if (!Types.ObjectId.isValid(conversationId)) {
+  if (!mongoose.Types.ObjectId.isValid(conversationId)) {
     throw AppError.notFound("Conversation not found");
   }
   const conversation = await ConversationModel.exists({
@@ -168,4 +168,3 @@ function serializeMessage(message: MessageLike) {
     createdAt: message.createdAt.toISOString()
   };
 }
-

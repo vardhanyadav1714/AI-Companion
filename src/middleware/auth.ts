@@ -1,5 +1,5 @@
 import type { FastifyRequest } from "fastify";
-import { Types } from "mongoose";
+import mongoose from "mongoose";
 
 import { AppError } from "../errors/app-error.js";
 import { UserModel, type UserDocument } from "../models/user.model.js";
@@ -20,7 +20,7 @@ export async function requireAuth(request: FastifyRequest): Promise<Authenticate
   }
 
   const payload = verifyAccessToken(token);
-  if (!Types.ObjectId.isValid(payload.sub)) {
+  if (!mongoose.Types.ObjectId.isValid(payload.sub)) {
     throw new AppError("Invalid auth token", "AUTHENTICATION_REQUIRED", 401);
   }
 
