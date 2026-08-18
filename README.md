@@ -52,6 +52,7 @@ GET  /api/v1/auth/google/start?redirectUri=ai-companion://auth/google
 GET  /api/v1/auth/google/callback
 POST /api/v1/auth/google/mobile/exchange
 POST /api/v1/auth/google
+POST /api/v1/auth/refresh
 GET  /api/v1/auth/me
 
 GET  /api/v1/profile

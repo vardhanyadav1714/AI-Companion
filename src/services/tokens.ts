@@ -29,6 +29,14 @@ export function verifyAccessToken(token: string): VerifiedToken {
   return payload;
 }
 
+export function verifyRefreshToken(token: string): VerifiedToken {
+  const payload = verifyToken(token);
+  if (payload.tokenUse !== "refresh") {
+    throw new AppError("Refresh token required", "AUTHENTICATION_REQUIRED", 401);
+  }
+  return payload;
+}
+
 function issueToken(userId: string, tokenUse: TokenUse, ttl: string): string {
   const header = { alg: "HS256", typ: "JWT" };
   const payload: TokenPayload = {

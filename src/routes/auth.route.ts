@@ -15,7 +15,7 @@ import {
   verifyGoogleIdToken,
   verifyOAuthState
 } from "../services/google-auth.js";
-import { issueAccessToken, issueRefreshToken } from "../services/tokens.js";
+import { issueAccessToken, issueRefreshToken, verifyRefreshToken } from "../services/tokens.js";
 import {
   findOrCreateEmailUser,
   findOrCreateGoogleUser,
@@ -40,6 +40,10 @@ const googleTokenSchema = z.object({
 
 const googleExchangeSchema = z.object({
   code: z.string().trim().min(20)
+});
+
+const refreshSchema = z.object({
+  refreshToken: z.string().trim().min(20)
 });
 
 export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
@@ -159,6 +163,16 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
       avatarUrl: profile.picture,
       googleSub: profile.sub
     });
+    return success(issueSession(user));
+  });
+
+  app.post("/refresh", async (request) => {
+    const body = refreshSchema.parse(request.body);
+    const payload = verifyRefreshToken(body.refreshToken);
+    const user = await UserModel.findById(payload.sub).lean<UserLike>();
+    if (!user) {
+      throw new AppError("User not found", "AUTHENTICATION_REQUIRED", 401);
+    }
     return success(issueSession(user));
   });
 
