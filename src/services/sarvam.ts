@@ -94,7 +94,7 @@ export async function synthesizeWithSarvam(text: string): Promise<SarvamSpeech> 
     },
     body: JSON.stringify({
       text: text.slice(0, 2400),
-      target_language_code: env.SARVAM_TTS_LANGUAGE_CODE,
+      language_code: env.SARVAM_TTS_LANGUAGE_CODE,
       speaker: env.SARVAM_TTS_SPEAKER,
       model: env.SARVAM_TTS_MODEL,
       speech_sample_rate: env.SARVAM_TTS_SAMPLE_RATE,
