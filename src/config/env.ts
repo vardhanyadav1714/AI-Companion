@@ -23,6 +23,18 @@ const envSchema = z.object({
   RESEND_API_KEY: z.string().optional().default(""),
   RESEND_FROM_EMAIL: z.string().optional().default(""),
 
+  SARVAM_API_KEY: z.string().optional().default(""),
+  SARVAM_API_BASE_URL: z.string().optional().default("https://api.sarvam.ai"),
+  SARVAM_STT_MODEL: z.string().optional().default("saaras:v3"),
+  SARVAM_STT_MODE: z.enum(["transcribe", "translate", "verbatim", "translit", "codemix"]).default("transcribe"),
+  SARVAM_STT_LANGUAGE_CODE: z.string().optional().default("unknown"),
+  SARVAM_TTS_MODEL: z.string().optional().default("bulbul:v3"),
+  SARVAM_TTS_LANGUAGE_CODE: z.string().optional().default("hi-IN"),
+  SARVAM_TTS_SPEAKER: z.string().optional().default("priya"),
+  SARVAM_TTS_SAMPLE_RATE: z.coerce.number().int().positive().default(24000),
+  SARVAM_TTS_CODEC: z.string().optional().default("wav"),
+  SARVAM_TTS_PACE: z.coerce.number().min(0.5).max(2).default(1),
+
   AI_PROVIDER: z.string().default("openai-compatible"),
   AI_API_BASE_URL: z.string().optional().default(""),
   AI_API_KEY: z.string().optional().default(""),

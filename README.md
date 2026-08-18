@@ -12,6 +12,7 @@ The backend now includes the foundation plus the first app-facing API surface:
 - JWT-style access/refresh tokens signed with `JWT_SECRET`
 - Authenticated profile, conversation, and message routes
 - MongoDB-backed chat history with an OpenAI-compatible AI provider fallback
+- Sarvam-backed voice chat that transcribes user audio and returns Eva's reply as speech
 
 ## Local Development
 
@@ -60,6 +61,15 @@ GET  /api/v1/conversations
 POST /api/v1/conversations
 GET  /api/v1/conversations/:conversationId/messages
 POST /api/v1/conversations/:conversationId/messages
+
+POST /api/v1/voice/chat
+```
+
+Voice flow:
+
+```text
+Android microphone -> POST /api/v1/voice/chat -> Sarvam STT -> AI chat provider
+-> MongoDB conversation history -> Sarvam TTS -> Android audio playback
 ```
 
 For Android Google sign-in, add the backend callback URL to Google Cloud as an authorized redirect URI:
@@ -87,6 +97,19 @@ MONGODB_URI=your-coolify-or-atlas-mongodb-uri
 MONGODB_DATABASE=meri_gf
 JWT_SECRET=your-long-random-production-secret
 CORS_ORIGIN=https://your-frontend-domain.com
+
+# Sarvam voice
+SARVAM_API_KEY=your-sarvam-api-key
+SARVAM_API_BASE_URL=https://api.sarvam.ai
+SARVAM_STT_MODEL=saaras:v3
+SARVAM_STT_MODE=transcribe
+SARVAM_STT_LANGUAGE_CODE=unknown
+SARVAM_TTS_MODEL=bulbul:v3
+SARVAM_TTS_LANGUAGE_CODE=hi-IN
+SARVAM_TTS_SPEAKER=priya
+SARVAM_TTS_SAMPLE_RATE=24000
+SARVAM_TTS_CODEC=wav
+SARVAM_TTS_PACE=1
 ```
 
 Do not use `localhost` for `MONGODB_URI` in Coolify unless MongoDB is running inside the same container.
