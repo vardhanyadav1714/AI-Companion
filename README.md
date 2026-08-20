@@ -13,6 +13,7 @@ The backend now includes the foundation plus the first app-facing API surface:
 - Authenticated profile, conversation, and message routes
 - MongoDB-backed chat history with an OpenAI-compatible AI provider fallback
 - Sarvam-backed voice chat that transcribes user audio and returns Eva's reply as speech
+- Razorpay subscription checkout for the monthly Eva Premium plan
 
 ## Local Development
 
@@ -58,6 +59,11 @@ GET  /api/v1/auth/me
 GET  /api/v1/profile
 PUT  /api/v1/profile
 
+GET  /api/v1/subscriptions/plan
+GET  /api/v1/subscriptions/me
+POST /api/v1/subscriptions/checkout
+POST /api/v1/subscriptions/sync
+
 GET  /api/v1/conversations
 POST /api/v1/conversations
 GET  /api/v1/conversations/:conversationId/messages
@@ -71,6 +77,17 @@ Voice flow:
 ```text
 Android microphone -> POST /api/v1/voice/chat -> Sarvam STT -> AI chat provider
 -> MongoDB conversation history -> Sarvam TTS -> Android audio playback
+```
+
+Subscription flow:
+
+```text
+Android Premium screen -> POST /api/v1/subscriptions/checkout
+-> Backend creates Razorpay subscription for plan_TRv3HKpujDyFoS
+-> Android opens Razorpay hosted short_url
+-> User authorises recurring payment
+-> Android resumes and calls POST /api/v1/subscriptions/sync
+-> Backend fetches the latest Razorpay status and stores it in MongoDB
 ```
 
 For Android Google sign-in, add the backend callback URL to Google Cloud as an authorized redirect URI:
@@ -111,6 +128,15 @@ SARVAM_TTS_SPEAKER=priya
 SARVAM_TTS_SAMPLE_RATE=24000
 SARVAM_TTS_CODEC=wav
 SARVAM_TTS_PACE=1
+
+# Razorpay subscriptions
+RAZORPAY_KEY_ID=your-razorpay-key-id
+RAZORPAY_KEY_SECRET=your-razorpay-key-secret
+RAZORPAY_SUBSCRIPTION_PLAN_ID=plan_TRv3HKpujDyFoS
+RAZORPAY_SUBSCRIPTION_PLAN_NAME=Eva Premium Monthly
+RAZORPAY_SUBSCRIPTION_AMOUNT=29900
+RAZORPAY_SUBSCRIPTION_CURRENCY=INR
+RAZORPAY_SUBSCRIPTION_TOTAL_COUNT=120
 ```
 
 Do not use `localhost` for `MONGODB_URI` in Coolify unless MongoDB is running inside the same container.
