@@ -10,8 +10,7 @@ import {
   fetchRazorpaySubscription,
   getPremiumPlan,
   isPremiumStatus,
-  isReusableCheckoutStatus,
-  type RazorpaySubscription
+  isReusableCheckoutStatus
 } from "../services/razorpay-subscriptions.js";
 import { success } from "../utils/api-response.js";
 

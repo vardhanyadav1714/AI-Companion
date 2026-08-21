@@ -12,6 +12,7 @@ The backend now includes the foundation plus the first app-facing API surface:
 - JWT-style access/refresh tokens signed with `JWT_SECRET`
 - Authenticated profile, conversation, and message routes
 - MongoDB-backed chat history with an OpenAI-compatible AI provider fallback
+- Long-term companion memory with embeddings stored in MongoDB
 - Sarvam-backed voice chat that transcribes user audio and returns Eva's reply as speech
 - Razorpay subscription checkout for the monthly Eva Premium plan
 
@@ -79,6 +80,28 @@ Android microphone -> POST /api/v1/voice/chat -> Sarvam STT -> AI chat provider
 -> MongoDB conversation history -> Sarvam TTS -> Android audio playback
 ```
 
+Memory flow:
+
+```text
+User text or voice transcript -> memory extractor -> free local-hash embeddings
+-> MongoDB memories collection -> semantic retrieval before the next AI reply
+-> Eva replies with relevant long-term context
+```
+
+The free default is `EMBEDDING_PROVIDER=local-hash`. It runs in this backend and
+does not need OpenAI, Voyage, Jina, or any other paid embedding API. It is lighter
+than a real embedding model, but it is good enough to start storing and retrieving
+personal companion memories without adding another bill.
+
+For Coolify MongoDB, keep `MEMORY_SEARCH_MODE=local`. This stores embeddings in
+MongoDB and computes cosine similarity inside the API, which works with a normal
+MongoDB container.
+
+Use `MEMORY_SEARCH_MODE=mongodb-vector` only when your MongoDB deployment supports
+MongoDB Vector Search through Atlas or a self-managed/local deployment with
+`mongot`. You must create a vector search index named by
+`MEMORY_VECTOR_INDEX_NAME` on the `memories.embedding` field before enabling it.
+
 Subscription flow:
 
 ```text
@@ -128,6 +151,27 @@ SARVAM_TTS_SPEAKER=priya
 SARVAM_TTS_SAMPLE_RATE=24000
 SARVAM_TTS_CODEC=wav
 SARVAM_TTS_PACE=1
+
+# AI chat provider
+AI_PROVIDER=openai-compatible
+AI_API_BASE_URL=https://api.deepseek.com
+AI_API_KEY=your-deepseek-api-key
+AI_MODEL=deepseek-v4-flash
+
+# Free embeddings and long-term memory
+# local-hash needs no API key. Keep local memory search for normal Coolify MongoDB.
+EMBEDDING_PROVIDER=local-hash
+EMBEDDING_API_BASE_URL=
+EMBEDDING_API_KEY=
+EMBEDDING_MODEL=local-hash-v1
+MEMORY_ENABLED=true
+MEMORY_SEARCH_MODE=local
+MEMORY_VECTOR_INDEX_NAME=eva_memory_vector_index
+MEMORY_VECTOR_NUM_CANDIDATES=80
+MEMORY_MAX_LOCAL_CANDIDATES=200
+MEMORY_MIN_CONTENT_LENGTH=12
+TOP_K_MEMORIES=5
+MEMORY_SIMILARITY_THRESHOLD=0.72
 
 # Razorpay subscriptions
 RAZORPAY_KEY_ID=your-razorpay-key-id

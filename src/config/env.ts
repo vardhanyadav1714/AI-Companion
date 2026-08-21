@@ -48,11 +48,21 @@ const envSchema = z.object({
   AI_API_KEY: z.string().optional().default(""),
   AI_MODEL: z.string().optional().default(""),
 
-  EMBEDDING_PROVIDER: z.string().default("openai-compatible"),
+  EMBEDDING_PROVIDER: z.string().default("local-hash"),
   EMBEDDING_API_BASE_URL: z.string().optional().default(""),
   EMBEDDING_API_KEY: z.string().optional().default(""),
   EMBEDDING_MODEL: z.string().optional().default(""),
 
+  MEMORY_ENABLED: z
+    .string()
+    .optional()
+    .default("true")
+    .transform((value) => value.toLowerCase() === "true"),
+  MEMORY_SEARCH_MODE: z.enum(["local", "mongodb-vector"]).default("local"),
+  MEMORY_VECTOR_INDEX_NAME: z.string().optional().default("eva_memory_vector_index"),
+  MEMORY_VECTOR_NUM_CANDIDATES: z.coerce.number().int().positive().default(80),
+  MEMORY_MAX_LOCAL_CANDIDATES: z.coerce.number().int().positive().default(200),
+  MEMORY_MIN_CONTENT_LENGTH: z.coerce.number().int().positive().default(12),
   TOP_K_MEMORIES: z.coerce.number().int().positive().default(5),
   MEMORY_SIMILARITY_THRESHOLD: z.coerce.number().min(0).max(1).default(0.72),
   SUMMARY_MESSAGE_THRESHOLD: z.coerce.number().int().positive().default(30),

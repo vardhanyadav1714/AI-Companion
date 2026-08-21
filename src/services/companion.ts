@@ -1,4 +1,5 @@
 import { env } from "../config/index.js";
+import { formatMemoriesForPrompt, type CompanionMemory } from "./companion-memory.js";
 
 type ChatMessage = {
   role: "user" | "assistant" | "system";
@@ -49,10 +50,11 @@ export function getAiProviderHealth(): AiProviderHealth {
 
 export async function generateEvaReply(
   content: string,
-  history: ChatMessage[]
+  history: ChatMessage[],
+  memories: CompanionMemory[] = []
 ): Promise<string> {
   if (env.AI_API_BASE_URL && env.AI_API_KEY && env.AI_MODEL) {
-    const reply = await tryOpenAICompatibleReply(content, history);
+    const reply = await tryOpenAICompatibleReply(content, history, memories);
     if (reply) return reply;
   }
   return localEvaReply(content);
@@ -60,9 +62,14 @@ export async function generateEvaReply(
 
 async function tryOpenAICompatibleReply(
   content: string,
-  history: ChatMessage[]
+  history: ChatMessage[],
+  memories: CompanionMemory[]
 ): Promise<string | null> {
   const base = env.AI_API_BASE_URL.replace(/\/$/, "");
+  const systemPrompt = [evaSystemPrompt, formatMemoriesForPrompt(memories)]
+    .filter(Boolean)
+    .join("\n\n");
+
   const response = await fetch(`${base}/chat/completions`, {
     method: "POST",
     headers: {
@@ -72,7 +79,7 @@ async function tryOpenAICompatibleReply(
     body: JSON.stringify({
       model: env.AI_MODEL,
       messages: [
-        { role: "system", content: evaSystemPrompt },
+        { role: "system", content: systemPrompt },
         ...history.slice(-12),
         { role: "user", content }
       ],

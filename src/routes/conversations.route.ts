@@ -7,6 +7,7 @@ import { requireAuth } from "../middleware/auth.js";
 import { ConversationModel } from "../models/conversation.model.js";
 import { MessageModel } from "../models/message.model.js";
 import { generateEvaReply } from "../services/companion.js";
+import { getRelevantMemories, rememberConversationTurn } from "../services/companion-memory.js";
 import { success } from "../utils/api-response.js";
 
 type ConversationLike = {
@@ -96,6 +97,11 @@ export async function registerConversationRoutes(app: FastifyInstance): Promise<
         role: message.role,
         content: message.content
       }));
+    const memories = await getRelevantMemories(
+      authed.auth.userId,
+      body.companionId,
+      body.content
+    ).catch(() => []);
 
     const userMessage = await MessageModel.create({
       userId: authed.auth.userId,
@@ -106,7 +112,7 @@ export async function registerConversationRoutes(app: FastifyInstance): Promise<
         companionId: body.companionId
       }
     });
-    const reply = await generateEvaReply(body.content, history);
+    const reply = await generateEvaReply(body.content, history, memories);
     const assistantMessage = await MessageModel.create({
       userId: authed.auth.userId,
       conversationId,
@@ -116,6 +122,13 @@ export async function registerConversationRoutes(app: FastifyInstance): Promise<
         companionId: body.companionId
       }
     });
+    await rememberConversationTurn({
+      userId: authed.auth.userId,
+      conversationId,
+      sourceMessageId: userMessage._id.toString(),
+      companionId: body.companionId,
+      userContent: body.content
+    }).catch(() => undefined);
 
     await ConversationModel.findByIdAndUpdate(conversationId, {
       $set: {
