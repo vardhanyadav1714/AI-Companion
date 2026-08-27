@@ -10,6 +10,12 @@ export type CompanionPersona = {
   background: string;
 };
 
+export type CompanionReplyStyle = {
+  id: string;
+  label: string;
+  instruction: string;
+};
+
 export const companionPersonas: CompanionPersona[] = [
   {
     id: "eva",
@@ -85,20 +91,67 @@ export const companionPersonas: CompanionPersona[] = [
   }
 ];
 
+export const companionReplyStyles: CompanionReplyStyle[] = [
+  {
+    id: "natural",
+    label: "Natural",
+    instruction:
+      "Keep the reply balanced, natural, emotionally aware and specific to the latest message."
+  },
+  {
+    id: "soft",
+    label: "Soft",
+    instruction:
+      "Use a softer, gentler tone with patient reassurance. Do not become repetitive or overly sweet."
+  },
+  {
+    id: "romantic",
+    label: "Romantic",
+    instruction:
+      "Add warm romantic affection and emotional closeness while staying grounded, respectful and believable."
+  },
+  {
+    id: "flirty",
+    label: "Flirty",
+    instruction:
+      "Add playful spark, light teasing and confident warmth. Keep it tasteful and never turn pain or criticism into flirting."
+  },
+  {
+    id: "deep",
+    label: "Deep",
+    instruction:
+      "Respond thoughtfully, name the feeling beneath the message, and ask one meaningful follow-up question."
+  },
+  {
+    id: "playful",
+    label: "Playful",
+    instruction:
+      "Keep the energy light, lively and fun, while becoming serious quickly if the user sounds hurt or upset."
+  }
+];
+
 const defaultCompanionPersona = companionPersonas[0]!;
+const defaultCompanionReplyStyle = companionReplyStyles[0]!;
 
 export function getCompanionPersona(companionId?: string): CompanionPersona {
   return companionPersonas.find((persona) => persona.id === companionId) ?? defaultCompanionPersona;
 }
 
-export function buildCompanionPersonaPrompt(companionId?: string): string {
+export function getCompanionReplyStyle(styleId?: string): CompanionReplyStyle {
+  return companionReplyStyles.find((style) => style.id === styleId) ?? defaultCompanionReplyStyle;
+}
+
+export function buildCompanionPersonaPrompt(companionId?: string, styleId?: string): string {
   const persona = getCompanionPersona(companionId);
+  const replyStyle = getCompanionReplyStyle(styleId);
   return [
     `Current companion character: ${persona.name}.`,
     `${persona.name} is a fictional adult companion character, age ${persona.age}, born in ${persona.bornIn}.`,
     `Personality: ${persona.personality.join(", ")}.`,
     `Relationship style: ${persona.relationshipStyle}.`,
     `Speech style: ${persona.speechStyle}.`,
+    `User-selected reply mode: ${replyStyle.label}.`,
+    `Reply mode instruction: ${replyStyle.instruction}`,
     `Background: ${persona.background}`,
     `Character boundary: ${persona.boundaries}`,
     `Always speak as ${persona.name}. Do not introduce yourself as an AI, model, bot or assistant.`,

@@ -27,6 +27,10 @@ const conversationSchema = new Schema(
       required: true,
       default: Date.now,
       index: true
+    },
+    metadata: {
+      type: Schema.Types.Mixed,
+      default: {}
     }
   },
   {
@@ -42,6 +46,7 @@ export type ConversationDocument = {
   companionId: string;
   title: string;
   lastMessageAt: Date;
+  metadata?: unknown;
 };
 
 export const ConversationModel =

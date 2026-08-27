@@ -7,7 +7,7 @@ import { requireAuth } from "../middleware/auth.js";
 import { ConversationModel } from "../models/conversation.model.js";
 import { MessageModel } from "../models/message.model.js";
 import { generateEvaReply } from "../services/companion.js";
-import { getCompanionPersona } from "../services/companion-personas.js";
+import { getCompanionPersona, getCompanionReplyStyle } from "../services/companion-personas.js";
 import { getRelevantMemories, rememberConversationTurn } from "../services/companion-memory.js";
 import { synthesizeWithSarvam, transcribeWithSarvam } from "../services/sarvam.js";
 import { success } from "../utils/api-response.js";
@@ -27,6 +27,9 @@ type ConversationLike = {
 const voiceChatSchema = z.object({
   conversationId: z.string().trim().optional().default(""),
   companionId: z.string().trim().min(1).max(80).optional().default("eva"),
+  personalityMode: z.string().trim().min(1).max(40).optional().default("natural"),
+  personalityPrompt: z.string().trim().max(1000).optional(),
+  companionContext: z.unknown().optional(),
   audioBase64: z.string().trim().min(1),
   mimeType: z.string().trim().min(1).max(80).optional().default("audio/mp4")
 });
@@ -35,10 +38,11 @@ export async function registerVoiceRoutes(app: FastifyInstance): Promise<void> {
   app.post("/chat", async (request: FastifyRequest) => {
     const authed = await requireAuth(request);
     const body = voiceChatSchema.parse(request.body);
+    const replyStyle = getCompanionReplyStyle(body.personalityMode);
     const transcription = await transcribeWithSarvam(body.audioBase64, body.mimeType);
     const conversationId = body.conversationId
       ? await ensureConversation(authed.auth.userId, body.conversationId, body.companionId)
-      : await createConversation(authed.auth.userId, body.companionId);
+      : await createConversation(authed.auth.userId, body.companionId, replyStyle.id);
     const companionId = getCompanionPersona(body.companionId).id;
 
     const recent = await MessageModel.find({
@@ -66,6 +70,7 @@ export async function registerVoiceRoutes(app: FastifyInstance): Promise<void> {
       metadata: {
         kind: "voice",
         companionId,
+        replyStyle: serializeReplyStyle(replyStyle),
         mimeType: body.mimeType,
         languageCode: transcription.languageCode,
         sarvamRequestId: transcription.requestId
@@ -75,7 +80,8 @@ export async function registerVoiceRoutes(app: FastifyInstance): Promise<void> {
       transcription.transcript,
       history,
       memories,
-      companionId
+      companionId,
+      replyStyle.id
     );
     const speech = await synthesizeWithSarvam(reply);
     const assistantMessage = await MessageModel.create({
@@ -86,6 +92,7 @@ export async function registerVoiceRoutes(app: FastifyInstance): Promise<void> {
       metadata: {
         kind: "voice-reply",
         companionId,
+        replyStyle: serializeReplyStyle(replyStyle),
         audioMimeType: speech.mimeType,
         sarvamRequestId: speech.requestId
       }
@@ -100,7 +107,8 @@ export async function registerVoiceRoutes(app: FastifyInstance): Promise<void> {
 
     await ConversationModel.findByIdAndUpdate(conversationId, {
       $set: {
-        lastMessageAt: new Date()
+        lastMessageAt: new Date(),
+        "metadata.replyStyle": serializeReplyStyle(replyStyle)
       }
     });
 
@@ -119,13 +127,21 @@ export async function registerVoiceRoutes(app: FastifyInstance): Promise<void> {
   });
 }
 
-async function createConversation(userId: string, companionId: string): Promise<string> {
+async function createConversation(
+  userId: string,
+  companionId: string,
+  personalityMode: string
+): Promise<string> {
   const companion = getCompanionPersona(companionId);
+  const replyStyle = getCompanionReplyStyle(personalityMode);
   const conversation = await ConversationModel.create({
     userId,
     title: companion.name,
     companionId: companion.id,
-    lastMessageAt: new Date()
+    lastMessageAt: new Date(),
+    metadata: {
+      replyStyle: serializeReplyStyle(replyStyle)
+    }
   });
   return conversation._id.toString();
 }
@@ -161,5 +177,12 @@ function serializeMessage(message: MessageLike) {
     role: message.role,
     content: message.content,
     createdAt: message.createdAt.toISOString()
+  };
+}
+
+function serializeReplyStyle(replyStyle: ReturnType<typeof getCompanionReplyStyle>) {
+  return {
+    id: replyStyle.id,
+    label: replyStyle.label
   };
 }

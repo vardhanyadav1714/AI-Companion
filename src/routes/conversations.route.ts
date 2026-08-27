@@ -7,7 +7,7 @@ import { requireAuth } from "../middleware/auth.js";
 import { ConversationModel } from "../models/conversation.model.js";
 import { MessageModel } from "../models/message.model.js";
 import { generateEvaReply } from "../services/companion.js";
-import { getCompanionPersona } from "../services/companion-personas.js";
+import { getCompanionPersona, getCompanionReplyStyle } from "../services/companion-personas.js";
 import { getRelevantMemories, rememberConversationTurn } from "../services/companion-memory.js";
 import { success } from "../utils/api-response.js";
 
@@ -16,6 +16,7 @@ type ConversationLike = {
   title: string;
   companionId: string;
   lastMessageAt: Date;
+  metadata?: unknown;
 };
 
 type MessageLike = {
@@ -27,13 +28,19 @@ type MessageLike = {
 
 const conversationCreateSchema = z.object({
   title: z.string().trim().min(1).max(80).optional(),
-  companionId: z.string().trim().min(1).max(80).optional().default("eva")
+  companionId: z.string().trim().min(1).max(80).optional().default("eva"),
+  personalityMode: z.string().trim().min(1).max(40).optional().default("natural"),
+  personalityPrompt: z.string().trim().max(1000).optional(),
+  companionContext: z.unknown().optional()
 });
 
 const messageCreateSchema = z.object({
   content: z.string().trim().min(1).max(4000),
   role: z.literal("user").optional().default("user"),
-  companionId: z.string().trim().min(1).max(80).optional().default("eva")
+  companionId: z.string().trim().min(1).max(80).optional().default("eva"),
+  personalityMode: z.string().trim().min(1).max(40).optional().default("natural"),
+  personalityPrompt: z.string().trim().max(1000).optional(),
+  companionContext: z.unknown().optional()
 });
 
 export async function registerConversationRoutes(app: FastifyInstance): Promise<void> {
@@ -51,11 +58,15 @@ export async function registerConversationRoutes(app: FastifyInstance): Promise<
     const authed = await requireAuth(request);
     const body = conversationCreateSchema.parse(request.body);
     const companion = getCompanionPersona(body.companionId);
+    const replyStyle = getCompanionReplyStyle(body.personalityMode);
     const conversation = await ConversationModel.create({
       userId: authed.auth.userId,
       title: body.title ?? companion.name,
       companionId: companion.id,
-      lastMessageAt: new Date()
+      lastMessageAt: new Date(),
+      metadata: {
+        replyStyle: serializeReplyStyle(replyStyle)
+      }
     });
 
     return success(serializeConversation(conversation.toObject() as ConversationLike));
@@ -86,6 +97,7 @@ export async function registerConversationRoutes(app: FastifyInstance): Promise<
     const body = messageCreateSchema.parse(request.body);
     const conversation = await ensureConversation(authed.auth.userId, conversationId);
     const requestedCompanion = getCompanionPersona(body.companionId);
+    const replyStyle = getCompanionReplyStyle(body.personalityMode);
     if (conversation.companionId !== requestedCompanion.id) {
       const conversationCompanion = getCompanionPersona(conversation.companionId);
       throw AppError.badRequest(
@@ -119,17 +131,25 @@ export async function registerConversationRoutes(app: FastifyInstance): Promise<
       role: "user",
       content: body.content,
       metadata: {
-        companionId
+        companionId,
+        replyStyle: serializeReplyStyle(replyStyle)
       }
     });
-    const reply = await generateEvaReply(body.content, history, memories, companionId);
+    const reply = await generateEvaReply(
+      body.content,
+      history,
+      memories,
+      companionId,
+      replyStyle.id
+    );
     const assistantMessage = await MessageModel.create({
       userId: authed.auth.userId,
       conversationId,
       role: "assistant",
       content: reply,
       metadata: {
-        companionId
+        companionId,
+        replyStyle: serializeReplyStyle(replyStyle)
       }
     });
     await rememberConversationTurn({
@@ -142,7 +162,8 @@ export async function registerConversationRoutes(app: FastifyInstance): Promise<
 
     await ConversationModel.findByIdAndUpdate(conversationId, {
       $set: {
-        lastMessageAt: new Date()
+        lastMessageAt: new Date(),
+        "metadata.replyStyle": serializeReplyStyle(replyStyle)
       }
     });
 
@@ -179,7 +200,8 @@ function serializeConversation(conversation: ConversationLike) {
     id: conversation._id.toString(),
     title: conversation.title,
     companionId: conversation.companionId,
-    lastMessageAt: conversation.lastMessageAt.toISOString()
+    lastMessageAt: conversation.lastMessageAt.toISOString(),
+    metadata: conversation.metadata ?? {}
   };
 }
 
@@ -189,5 +211,12 @@ function serializeMessage(message: MessageLike) {
     role: message.role,
     content: message.content,
     createdAt: message.createdAt.toISOString()
+  };
+}
+
+function serializeReplyStyle(replyStyle: ReturnType<typeof getCompanionReplyStyle>) {
+  return {
+    id: replyStyle.id,
+    label: replyStyle.label
   };
 }
