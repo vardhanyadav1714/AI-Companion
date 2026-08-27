@@ -9,6 +9,7 @@ import { registerRoutes } from "./routes/index.js";
 
 export async function buildApp(): Promise<FastifyInstance> {
   const app = Fastify({
+    trustProxy: env.TRUST_PROXY,
     logger: {
       level: env.LOG_LEVEL,
       redact: {

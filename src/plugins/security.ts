@@ -2,9 +2,10 @@ import cors from "@fastify/cors";
 import helmet from "@fastify/helmet";
 import rateLimit from "@fastify/rate-limit";
 import sensible from "@fastify/sensible";
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyRequest } from "fastify";
 
 import { env } from "../config/index.js";
+import { verifyAccessToken } from "../services/tokens.js";
 
 function parseCorsOrigins(rawOrigin: string): string[] {
   return rawOrigin
@@ -27,6 +28,20 @@ export async function registerSecurityPlugins(app: FastifyInstance): Promise<voi
 
   await app.register(rateLimit, {
     max: env.RATE_LIMIT_MAX,
-    timeWindow: env.RATE_LIMIT_TIME_WINDOW
+    timeWindow: env.RATE_LIMIT_TIME_WINDOW,
+    keyGenerator: rateLimitKey
   });
+}
+
+function rateLimitKey(request: FastifyRequest): string {
+  const header = request.headers.authorization;
+  const token = header?.startsWith("Bearer ") ? header.slice("Bearer ".length).trim() : "";
+  if (token) {
+    try {
+      return `user:${verifyAccessToken(token).sub}`;
+    } catch {
+      return `ip:${request.ip}`;
+    }
+  }
+  return `ip:${request.ip}`;
 }

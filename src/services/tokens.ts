@@ -59,11 +59,32 @@ function verifyToken(token: string): TokenPayload {
     throw new AppError("Invalid auth token", "AUTHENTICATION_REQUIRED", 401);
   }
 
-  const payload = JSON.parse(Buffer.from(encodedPayload, "base64url").toString("utf8")) as TokenPayload;
+  const payload = parseTokenPayload(encodedPayload);
   if (payload.exp <= Math.floor(Date.now() / 1000)) {
     throw new AppError("Auth token expired", "AUTHENTICATION_REQUIRED", 401);
   }
   return payload;
+}
+
+function parseTokenPayload(encodedPayload: string): TokenPayload {
+  try {
+    const decoded = JSON.parse(Buffer.from(encodedPayload, "base64url").toString("utf8")) as Partial<TokenPayload>;
+    if (
+      typeof decoded.sub !== "string" ||
+      (decoded.tokenUse !== "access" && decoded.tokenUse !== "refresh") ||
+      typeof decoded.exp !== "number" ||
+      !Number.isFinite(decoded.exp)
+    ) {
+      throw new Error("Invalid token payload");
+    }
+    return {
+      sub: decoded.sub,
+      tokenUse: decoded.tokenUse,
+      exp: decoded.exp
+    };
+  } catch {
+    throw new AppError("Invalid auth token", "AUTHENTICATION_REQUIRED", 401);
+  }
 }
 
 function sign(value: string): string {

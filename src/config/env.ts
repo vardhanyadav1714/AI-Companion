@@ -17,6 +17,11 @@ const envSchema = z.object({
   NODE_ENV: nodeEnvSchema.default("development"),
   PORT: portSchema.default(3000),
   HOST: z.string().default("0.0.0.0"),
+  TRUST_PROXY: z
+    .string()
+    .optional()
+    .default("false")
+    .transform((value) => value.toLowerCase() === "true"),
   LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"]).default("info"),
   PUBLIC_API_BASE_URL: z.union([z.string().url(), z.literal("")]).default(""),
 
