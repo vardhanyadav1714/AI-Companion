@@ -189,7 +189,7 @@ function isLowMood(text: string): boolean {
 
 function isAffection(text: string): boolean {
   const lower = normalizeForIntent(text);
-  return /\b(i\s*(love|lobe|luv)\s*(you|u)|love\s*(you|u)|miss\s*(you|u|ypu)|pyar|pyaar)\b/.test(
+  return /\b(i\s*(love|lobe|luv)\s*(you|u)|love\s*(you|u)|miss\s*(you|u|ypu)|pyar|pyaar|meri\s+jaan|jaan|baby|darling)\b/.test(
     lower
   );
 }

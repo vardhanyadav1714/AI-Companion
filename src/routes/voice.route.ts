@@ -7,6 +7,7 @@ import { requireAuth } from "../middleware/auth.js";
 import { ConversationModel } from "../models/conversation.model.js";
 import { MessageModel } from "../models/message.model.js";
 import { generateEvaReply } from "../services/companion.js";
+import { getCompanionPersona } from "../services/companion-personas.js";
 import { getRelevantMemories, rememberConversationTurn } from "../services/companion-memory.js";
 import { synthesizeWithSarvam, transcribeWithSarvam } from "../services/sarvam.js";
 import { success } from "../utils/api-response.js";
@@ -16,6 +17,11 @@ type MessageLike = {
   role: "user" | "assistant";
   content: string;
   createdAt: Date;
+};
+
+type ConversationLike = {
+  _id: { toString(): string };
+  companionId: string;
 };
 
 const voiceChatSchema = z.object({
@@ -31,8 +37,9 @@ export async function registerVoiceRoutes(app: FastifyInstance): Promise<void> {
     const body = voiceChatSchema.parse(request.body);
     const transcription = await transcribeWithSarvam(body.audioBase64, body.mimeType);
     const conversationId = body.conversationId
-      ? await ensureConversation(authed.auth.userId, body.conversationId)
+      ? await ensureConversation(authed.auth.userId, body.conversationId, body.companionId)
       : await createConversation(authed.auth.userId, body.companionId);
+    const companionId = getCompanionPersona(body.companionId).id;
 
     const recent = await MessageModel.find({
       userId: authed.auth.userId,
@@ -47,7 +54,7 @@ export async function registerVoiceRoutes(app: FastifyInstance): Promise<void> {
     }));
     const memories = await getRelevantMemories(
       authed.auth.userId,
-      body.companionId,
+      companionId,
       transcription.transcript
     ).catch(() => []);
 
@@ -58,13 +65,18 @@ export async function registerVoiceRoutes(app: FastifyInstance): Promise<void> {
       content: transcription.transcript,
       metadata: {
         kind: "voice",
-        companionId: body.companionId,
+        companionId,
         mimeType: body.mimeType,
         languageCode: transcription.languageCode,
         sarvamRequestId: transcription.requestId
       }
     });
-    const reply = await generateEvaReply(transcription.transcript, history, memories);
+    const reply = await generateEvaReply(
+      transcription.transcript,
+      history,
+      memories,
+      companionId
+    );
     const speech = await synthesizeWithSarvam(reply);
     const assistantMessage = await MessageModel.create({
       userId: authed.auth.userId,
@@ -73,7 +85,7 @@ export async function registerVoiceRoutes(app: FastifyInstance): Promise<void> {
       content: reply,
       metadata: {
         kind: "voice-reply",
-        companionId: body.companionId,
+        companionId,
         audioMimeType: speech.mimeType,
         sarvamRequestId: speech.requestId
       }
@@ -82,14 +94,13 @@ export async function registerVoiceRoutes(app: FastifyInstance): Promise<void> {
       userId: authed.auth.userId,
       conversationId,
       sourceMessageId: userMessage._id.toString(),
-      companionId: body.companionId,
+      companionId,
       userContent: transcription.transcript
     }).catch(() => undefined);
 
     await ConversationModel.findByIdAndUpdate(conversationId, {
       $set: {
-        lastMessageAt: new Date(),
-        companionId: body.companionId
+        lastMessageAt: new Date()
       }
     });
 
@@ -109,25 +120,37 @@ export async function registerVoiceRoutes(app: FastifyInstance): Promise<void> {
 }
 
 async function createConversation(userId: string, companionId: string): Promise<string> {
+  const companion = getCompanionPersona(companionId);
   const conversation = await ConversationModel.create({
     userId,
-    title: "Eva",
-    companionId,
+    title: companion.name,
+    companionId: companion.id,
     lastMessageAt: new Date()
   });
   return conversation._id.toString();
 }
 
-async function ensureConversation(userId: string, conversationId: string): Promise<string> {
+async function ensureConversation(
+  userId: string,
+  conversationId: string,
+  requestedCompanionId: string
+): Promise<string> {
   if (!mongoose.Types.ObjectId.isValid(conversationId)) {
     throw AppError.notFound("Conversation not found");
   }
-  const conversation = await ConversationModel.exists({
+  const conversation = await ConversationModel.findOne({
     _id: conversationId,
     userId
-  });
+  }).lean<ConversationLike | null>();
   if (!conversation) {
     throw AppError.notFound("Conversation not found");
+  }
+  const requestedCompanion = getCompanionPersona(requestedCompanionId);
+  if (conversation.companionId !== requestedCompanion.id) {
+    const conversationCompanion = getCompanionPersona(conversation.companionId);
+    throw AppError.badRequest(
+      `This conversation belongs to ${conversationCompanion.name}. Start a new chat to switch companions.`
+    );
   }
   return conversationId;
 }

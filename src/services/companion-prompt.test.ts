@@ -38,6 +38,7 @@ describe("companion prompt controls", () => {
   it("keeps affection separate from criticism and low mood", () => {
     expect(classifyLatestTurn("hey i lobe u")).toBe("affection");
     expect(classifyLatestTurn("i miss ypu")).toBe("affection");
+    expect(classifyLatestTurn("hey kaisi ho meri jaan")).toBe("affection");
   });
 
   it("locks replies to Roman Hinglish when requested", () => {
