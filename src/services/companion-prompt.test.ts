@@ -65,6 +65,23 @@ describe("companion prompt controls", () => {
     ])).toBe("roman-hinglish");
   });
 
+  it("uses the latest user language before old preferences", () => {
+    const history = [
+      { role: "user" as const, content: "talk in hinglish" },
+      { role: "assistant" as const, content: "Haan, main Hinglish me baat karungi." }
+    ];
+
+    expect(inferResponseLanguageMode("I feel sad today", history)).toBe("english");
+    expect(inferResponseLanguageMode("mera mood off hai", history)).toBe("roman-hinglish");
+  });
+
+  it("does not mistake normal English words for Roman Hinglish", () => {
+    expect(inferResponseLanguageMode("main menu is broken", [])).toBe("english");
+    expect(inferResponseLanguageMode("what happened today", [])).toBe("english");
+    expect(replyMatchesLanguageMode("Tell me what happened today.", "english")).toBe(true);
+    expect(replyMatchesLanguageMode("Batao kya hua aaj?", "english")).toBe(false);
+  });
+
   it("detects Tamil script as the response language", () => {
     expect(inferResponseLanguage("\u0B8E\u0BA9\u0BCD\u0BA9\u0BC8 \u0BAA\u0BC1\u0BB0\u0BBF\u0BAF\u0BC1\u0BA4\u0BBE", [])).toContain(
       "Tamil script"

@@ -67,6 +67,9 @@ export function inferResponseLanguageMode(
   if (looksLikeRomanHinglish(content)) {
     return "roman-hinglish";
   }
+  if (looksLikeEnglish(content)) {
+    return "english";
+  }
 
   const previousPreference = [...history]
     .reverse()
@@ -118,6 +121,9 @@ export function replyMatchesLanguageMode(reply: string, mode: ResponseLanguageMo
   }
   if (mode === "hindi") {
     return containsDevanagari(reply) || looksLikeRomanHinglish(reply);
+  }
+  if (mode === "english") {
+    return !containsTamil(reply) && !containsDevanagari(reply) && !looksLikeRomanHinglish(reply);
   }
   return true;
 }
@@ -192,9 +198,23 @@ function looksLikeRomanHinglish(text: string): boolean {
   const lower = normalizeForIntent(text);
   const markers =
     lower.match(
-      /\b(ab|aaj|acha|accha|achi|acchi|achhi|batao|hai|hain|haan|han|ho|hoon|hu|karungi|karunga|main|mera|meri|mere|mujhe|tum|tumhara|tumhari|kya|kyu|kyun|nahi|nahin|nhi|baat|saath|dil|bekar|lagta|lagti|kar|raha|rahi|toh)\b/g
+      /\b(ab|aaj|acha|accha|achi|acchi|achhi|batao|hai|hain|haan|han|ho|hoon|hua|hu|kaisa|kaisi|kaise|karungi|karunga|kyuki|main|mera|meri|mere|mujhe|tum|tumhara|tumhari|kya|kyu|kyun|nahi|nahin|nhi|baat|saath|dil|bekar|lagta|lagti|kar|raha|rahi|toh)\b/g
     ) ?? [];
-  return markers.length >= 2;
+  if (markers.length >= 2) return true;
+  return (
+    markers.length === 1 &&
+    lower.split(" ").length <= 4 &&
+    /\b(aaj|acha|accha|achi|acchi|achhi|batao|hai|ho|hoon|hua|hu|kaisa|kaisi|kaise|karungi|karunga|kyuki|mera|meri|mere|mujhe|tum|tumhara|tumhari|kya|kyu|kyun|nahi|nahin|nhi|baat|saath|dil|bekar|lagta|lagti|kar|raha|rahi|toh)\b/.test(
+      lower
+    )
+  );
+}
+
+function looksLikeEnglish(text: string): boolean {
+  const normalized = normalizeForIntent(text);
+  if (!/[a-z]/.test(normalized)) return false;
+  if (/[^\sa-z0-9.,!?-]/.test(normalized)) return false;
+  return !looksLikeRomanHinglish(normalized);
 }
 
 function containsTamil(text: string): boolean {
