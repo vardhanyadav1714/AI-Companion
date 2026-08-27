@@ -2,10 +2,20 @@ import "dotenv/config";
 import { z } from "zod";
 
 const nodeEnvSchema = z.enum(["development", "test", "production"]);
+const portSchema = z.preprocess((value) => {
+  if (value === undefined || value === null) return 3000;
+  if (typeof value !== "string") return value;
+
+  const trimmed = value.trim();
+  if (!trimmed) return 3000;
+
+  const numeric = Number(trimmed);
+  return Number.isFinite(numeric) ? numeric : 3000;
+}, z.number().int().positive());
 
 const envSchema = z.object({
   NODE_ENV: nodeEnvSchema.default("development"),
-  PORT: z.coerce.number().int().positive().default(4000),
+  PORT: portSchema.default(3000),
   HOST: z.string().default("0.0.0.0"),
   LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"]).default("info"),
   PUBLIC_API_BASE_URL: z.union([z.string().url(), z.literal("")]).default(""),
