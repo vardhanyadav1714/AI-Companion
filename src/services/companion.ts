@@ -1,9 +1,12 @@
 import { env } from "../config/index.js";
 import { formatMemoriesForPrompt, type CompanionMemory } from "./companion-memory.js";
 import {
+  buildNearestLanguageInstruction,
   buildTurnControlPrompt,
   classifyLatestTurn,
-  inferResponseLanguage
+  inferResponseLanguage,
+  inferResponseLanguageMode,
+  replyMatchesLanguageMode
 } from "./companion-prompt.js";
 
 type ChatMessage = {
@@ -79,7 +82,8 @@ async function tryOpenAICompatibleReply(
   history: ChatMessage[],
   memories: CompanionMemory[]
 ): Promise<string | null> {
-  const base = env.AI_API_BASE_URL.replace(/\/$/, "");
+  const mode = inferResponseLanguageMode(content, history);
+  const languageInstruction = buildNearestLanguageInstruction(content, history);
   const systemPrompt = [
     evaSystemPrompt,
     buildTurnControlPrompt(content, history),
@@ -88,6 +92,41 @@ async function tryOpenAICompatibleReply(
     .filter(Boolean)
     .join("\n\n");
 
+  const messages: ChatMessage[] = [
+    { role: "system", content: systemPrompt },
+    ...history.slice(-12),
+    { role: "system", content: languageInstruction },
+    { role: "user", content }
+  ];
+  const firstReply = await requestChatCompletion(messages, 0.62);
+  if (!firstReply || replyMatchesLanguageMode(firstReply, mode)) {
+    return firstReply;
+  }
+
+  return requestChatCompletion(
+    [
+      { role: "system", content: systemPrompt },
+      ...history.slice(-12),
+      {
+        role: "system",
+        content: [
+          "STRICT RETRY:",
+          "The previous assistant reply was rejected because it did not follow the required language/script.",
+          languageInstruction,
+          "Return only the corrected chat reply."
+        ].join("\n")
+      },
+      { role: "user", content }
+    ],
+    0.35
+  );
+}
+
+async function requestChatCompletion(
+  messages: ChatMessage[],
+  temperature: number
+): Promise<string | null> {
+  const base = env.AI_API_BASE_URL.replace(/\/$/, "");
   const response = await fetch(`${base}/chat/completions`, {
     method: "POST",
     headers: {
@@ -96,12 +135,8 @@ async function tryOpenAICompatibleReply(
     },
     body: JSON.stringify({
       model: env.AI_MODEL,
-      messages: [
-        { role: "system", content: systemPrompt },
-        ...history.slice(-12),
-        { role: "user", content }
-      ],
-      temperature: 0.62,
+      messages,
+      temperature,
       max_tokens: 190
     })
   }).catch(() => null);

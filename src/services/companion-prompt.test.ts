@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  buildNearestLanguageInstruction,
   buildTurnControlPrompt,
   classifyLatestTurn,
-  inferResponseLanguage
+  inferResponseLanguage,
+  inferResponseLanguageMode,
+  replyMatchesLanguageMode
 } from "./companion-prompt.js";
 
 describe("companion prompt controls", () => {
@@ -39,10 +42,14 @@ describe("companion prompt controls", () => {
 
   it("locks replies to Roman Hinglish when requested", () => {
     const prompt = buildTurnControlPrompt("talk in hinglish", []);
+    const nearest = buildNearestLanguageInstruction("talk in hinglish", []);
 
     expect(classifyLatestTurn("talk in hinglish")).toBe("language_switch");
+    expect(inferResponseLanguageMode("talk in hinglish", [])).toBe("roman-hinglish");
     expect(prompt).toContain("Roman Hinglish");
     expect(prompt).toContain("Do not use Devanagari");
+    expect(nearest).toContain("STRICT LANGUAGE RULE");
+    expect(nearest).toContain("Never use Devanagari");
   });
 
   it("carries forward the last explicit language preference", () => {
@@ -52,11 +59,22 @@ describe("companion prompt controls", () => {
     ]);
 
     expect(language).toContain("Roman Hinglish");
+    expect(inferResponseLanguageMode("okay batao", [
+      { role: "user", content: "talk in hinglish" },
+      { role: "assistant", content: "Haan, main Hinglish me baat karungi." }
+    ])).toBe("roman-hinglish");
   });
 
   it("detects Tamil script as the response language", () => {
     expect(inferResponseLanguage("\u0B8E\u0BA9\u0BCD\u0BA9\u0BC8 \u0BAA\u0BC1\u0BB0\u0BBF\u0BAF\u0BC1\u0BA4\u0BBE", [])).toContain(
       "Tamil script"
     );
+  });
+
+  it("rejects wrong-script replies for strict language modes", () => {
+    expect(replyMatchesLanguageMode("Haan, ab main Hinglish me baat karungi.", "roman-hinglish")).toBe(true);
+    expect(replyMatchesLanguageMode("\u0939\u093E\u0901, \u092E\u0948\u0902 \u0939\u093F\u0902\u0926\u0940 \u092E\u0947\u0902 \u092C\u093E\u0924 \u0915\u0930\u0942\u0902\u0917\u0940.", "roman-hinglish")).toBe(false);
+    expect(replyMatchesLanguageMode("I will reply in English.", "roman-hinglish")).toBe(false);
+    expect(replyMatchesLanguageMode("\u0B9A\u0BB0\u0BBF, \u0BA8\u0BBE\u0BA9\u0BCD \u0BA4\u0BAE\u0BBF\u0BB4\u0BBF\u0BB2\u0BCD \u0BAA\u0BC7\u0B9A\u0BC1\u0BB5\u0BC7\u0BA9\u0BCD.", "tamil")).toBe(true);
   });
 });

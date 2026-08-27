@@ -10,6 +10,8 @@ export type LatestTurnIntent =
   | "affection"
   | "default";
 
+export type ResponseLanguageMode = "roman-hinglish" | "tamil" | "hindi" | "english" | "match-user";
+
 export function buildTurnControlPrompt(
   content: string,
   history: PromptHistoryMessage[]
@@ -23,22 +25,56 @@ export function buildTurnControlPrompt(
   ].join("\n");
 }
 
+export function buildNearestLanguageInstruction(
+  content: string,
+  history: PromptHistoryMessage[]
+): string {
+  const mode = inferResponseLanguageMode(content, history);
+  const label = inferResponseLanguage(content, history);
+  return [
+    "STRICT LANGUAGE RULE FOR THE NEXT ASSISTANT MESSAGE:",
+    `- Required language mode: ${label}`,
+    `- ${languageModeInstruction(mode)}`,
+    "- Do not translate the user's message unless they ask for translation.",
+    "- Do not explain this rule. Just reply naturally in the required language."
+  ].join("\n");
+}
+
 export function inferResponseLanguage(content: string, history: PromptHistoryMessage[]): string {
+  const mode = inferResponseLanguageMode(content, history);
+  switch (mode) {
+    case "roman-hinglish":
+      return "Roman Hinglish. Use Hindi/English mix written only with Latin letters. Do not use Devanagari.";
+    case "tamil":
+      return "Tamil script. Reply in natural Tamil, not Hindi/Hinglish/English.";
+    case "hindi":
+      return "Hindi. If the user wrote in Latin letters, use Roman Hinglish; otherwise use Devanagari.";
+    case "english":
+      return "English.";
+    case "match-user":
+      return "Match the latest user's language and script.";
+  }
+}
+
+export function inferResponseLanguageMode(
+  content: string,
+  history: PromptHistoryMessage[]
+): ResponseLanguageMode {
   const latestExplicit = explicitLanguagePreference(content);
   if (latestExplicit) return latestExplicit;
-  if (containsTamil(content)) return "Tamil script. Reply in natural Tamil, not Hindi/Hinglish/English.";
-  if (containsDevanagari(content)) return "Hindi in Devanagari script unless the user requested Hinglish.";
+  if (containsTamil(content)) return "tamil";
+  if (containsDevanagari(content)) return "hindi";
   if (looksLikeRomanHinglish(content)) {
-    return "Roman Hinglish. Use Hindi/English mix written only with Latin letters. Do not use Devanagari.";
+    return "roman-hinglish";
   }
 
   const previousPreference = [...history]
     .reverse()
     .filter((message) => message.role === "user")
     .map((message) => explicitLanguagePreference(message.content))
-    .find((language): language is string => Boolean(language));
+    .find((language): language is ResponseLanguageMode => Boolean(language));
 
-  return previousPreference ?? "Match the latest user's language and script.";
+  return previousPreference ?? "match-user";
 }
 
 export function classifyLatestTurn(content: string): LatestTurnIntent {
@@ -49,27 +85,56 @@ export function classifyLatestTurn(content: string): LatestTurnIntent {
   return "default";
 }
 
-function explicitLanguagePreference(text: string): string | null {
+function explicitLanguagePreference(text: string): ResponseLanguageMode | null {
   const lower = normalizeForIntent(text);
-  if (/\b(hinglish|hindi english|hindi-english|roman hindi|hindi in english)\b/.test(lower)) {
-    return "Roman Hinglish. Use Hindi/English mix written only with Latin letters. Do not use Devanagari.";
+  if (/\b(hinglish|hinglsh|hinglishh|hindi english|hindi-english|roman hindi|hindi in english)\b/.test(lower)) {
+    return "roman-hinglish";
   }
   if (/\b(no|not|dont|don't|stop)\s+(talking\s+|speaking\s+|replying\s+|use\s+|using\s+|in\s+)?hindi\b/.test(lower)) {
-    return "English, unless the user asks for another language.";
+    return "english";
   }
   if (/\b(no|not|dont|don't|stop)\s+(talking\s+|speaking\s+|replying\s+|use\s+|using\s+|in\s+)?english\b/.test(lower)) {
-    return "Match the latest non-English language the user is using.";
+    return "match-user";
   }
   if (/\b(tamil|tamizh)\b/.test(lower)) {
-    return "Tamil script. Reply in natural Tamil, not Hindi/Hinglish/English.";
+    return "tamil";
   }
   if (/\b(hindi)\b/.test(lower)) {
-    return "Hindi. If the user wrote in Latin letters, use Roman Hinglish; otherwise use Devanagari.";
+    return "hindi";
   }
   if (/\b(english)\b/.test(lower)) {
-    return "English.";
+    return "english";
   }
   return null;
+}
+
+export function replyMatchesLanguageMode(reply: string, mode: ResponseLanguageMode): boolean {
+  if (!reply.trim()) return false;
+  if (mode === "roman-hinglish") {
+    return !containsTamil(reply) && !containsDevanagari(reply) && looksLikeRomanHinglish(reply);
+  }
+  if (mode === "tamil") {
+    return containsTamil(reply);
+  }
+  if (mode === "hindi") {
+    return containsDevanagari(reply) || looksLikeRomanHinglish(reply);
+  }
+  return true;
+}
+
+function languageModeInstruction(mode: ResponseLanguageMode): string {
+  switch (mode) {
+    case "roman-hinglish":
+      return "Write only in Roman Hinglish, meaning Hindi/Hinglish words using English letters. Never use Devanagari, Tamil script, or pure English.";
+    case "tamil":
+      return "Write in Tamil script. Do not reply in Hindi, Hinglish, or English.";
+    case "hindi":
+      return "Write in Hindi. If the user typed Hindi in English letters, Roman Hinglish is allowed; otherwise use Devanagari.";
+    case "english":
+      return "Write in English only.";
+    case "match-user":
+      return "Match the language and script of the latest user message.";
+  }
 }
 
 function intentInstruction(intent: LatestTurnIntent): string {
@@ -127,7 +192,7 @@ function looksLikeRomanHinglish(text: string): boolean {
   const lower = normalizeForIntent(text);
   const markers =
     lower.match(
-      /\b(aaj|acha|accha|achi|acchi|achhi|hai|hain|ho|hoon|hu|mera|meri|mere|mujhe|tum|tumhara|tumhari|kya|kyu|kyun|nahi|nahin|nhi|baat|saath|dil|bekar|lagta|lagti|kar|raha|rahi|toh)\b/g
+      /\b(ab|aaj|acha|accha|achi|acchi|achhi|batao|hai|hain|haan|han|ho|hoon|hu|karungi|karunga|main|mera|meri|mere|mujhe|tum|tumhara|tumhari|kya|kyu|kyun|nahi|nahin|nhi|baat|saath|dil|bekar|lagta|lagti|kar|raha|rahi|toh)\b/g
     ) ?? [];
   return markers.length >= 2;
 }
