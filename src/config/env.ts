@@ -2,6 +2,8 @@ import "dotenv/config";
 import { z } from "zod";
 
 const nodeEnvSchema = z.enum(["development", "test", "production"]);
+const blankAsUndefined = (value: unknown) =>
+  typeof value === "string" && value.trim() === "" ? undefined : value;
 const portSchema = z.preprocess((value) => {
   if (value === undefined || value === null) return 3000;
   if (typeof value !== "string") return value;
@@ -37,6 +39,19 @@ const envSchema = z.object({
 
   RESEND_API_KEY: z.string().optional().default(""),
   RESEND_FROM_EMAIL: z.string().optional().default(""),
+  PLAY_STORE_TEST_LOGIN_ENABLED: z
+    .string()
+    .optional()
+    .default("false")
+    .transform((value) => value.toLowerCase() === "true"),
+  PLAY_STORE_TEST_EMAIL: z.preprocess(
+    blankAsUndefined,
+    z.string().email().default("vardhanyadavnawada@gmail.com")
+  ),
+  PLAY_STORE_TEST_OTP: z.preprocess(
+    blankAsUndefined,
+    z.string().trim().min(4).max(12).default("123456")
+  ),
 
   RAZORPAY_KEY_ID: z.string().optional().default(""),
   RAZORPAY_KEY_SECRET: z.string().optional().default(""),

@@ -181,6 +181,18 @@ RAZORPAY_SUBSCRIPTION_PLAN_NAME=Eva Premium Monthly
 RAZORPAY_SUBSCRIPTION_AMOUNT=29900
 RAZORPAY_SUBSCRIPTION_CURRENCY=INR
 RAZORPAY_SUBSCRIPTION_TOTAL_COUNT=120
+
+# Play Store review account
+PLAY_STORE_TEST_LOGIN_ENABLED=true
+PLAY_STORE_TEST_EMAIL=vardhanyadavnawada@gmail.com
+PLAY_STORE_TEST_OTP=123456
 ```
 
 Do not use `localhost` for `MONGODB_URI` in Coolify unless MongoDB is running inside the same container.
+
+For Play Store app access instructions, use:
+
+- Email: `vardhanyadavnawada@gmail.com`
+- OTP: `123456`
+
+The backend still creates a normal 10-minute email-code record for this test account, but skips Resend for it. All other email logins continue using random 6-digit OTPs sent through Resend.

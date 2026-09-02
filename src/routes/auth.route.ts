@@ -50,7 +50,10 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
   app.post("/email/start", async (request) => {
     const body = emailStartSchema.parse(request.body);
     const email = body.email.trim().toLowerCase();
-    const code = randomInt(100_000, 1_000_000).toString();
+    const isPlayStoreTestLogin = isPlayStoreTestEmail(email);
+    const code = isPlayStoreTestLogin
+      ? env.PLAY_STORE_TEST_OTP
+      : randomInt(100_000, 1_000_000).toString();
 
     await EmailCodeModel.updateMany(
       { email, consumedAt: { $exists: false } },
@@ -63,7 +66,11 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
       expiresAt: new Date(Date.now() + 10 * 60 * 1000)
     });
 
-    await sendEmailCode(email, code, request.log);
+    if (isPlayStoreTestLogin) {
+      request.log.info({ email }, "Created Play Store review test OTP");
+    } else {
+      await sendEmailCode(email, code, request.log);
+    }
 
     return success({
       expiresInSeconds: 10 * 60,
@@ -205,6 +212,13 @@ function hashSecret(scope: string, value: string): string {
   return createHmac("sha256", env.JWT_SECRET)
     .update(`${scope}:${value}`)
     .digest("hex");
+}
+
+function isPlayStoreTestEmail(email: string): boolean {
+  return (
+    env.PLAY_STORE_TEST_LOGIN_ENABLED &&
+    email === env.PLAY_STORE_TEST_EMAIL.trim().toLowerCase()
+  );
 }
 
 function redirectMobileError(reply: FastifyReply, message: string): FastifyReply {
