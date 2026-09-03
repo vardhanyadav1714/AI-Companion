@@ -33,6 +33,7 @@ type VectorSearchResult = {
 };
 
 type ExternalMemoryItem = {
+  id?: string;
   memory?: string;
   text?: string;
   content?: string;
@@ -44,6 +45,15 @@ type ExternalMemoryItem = {
 type ExternalMemorySearchResponse = {
   success?: boolean;
   memories?: ExternalMemoryItem[];
+};
+
+type MemoryDeleteSummary = {
+  localDeleted: number;
+  external: {
+    attempted: boolean;
+    deleted: number;
+    failed: number;
+  };
 };
 
 export type MemoryHealth = {
@@ -148,6 +158,26 @@ export async function rememberConversationTurn(input: {
   );
 }
 
+export async function deleteMemoriesForUser(
+  userId: string,
+  companionIds: string[]
+): Promise<MemoryDeleteSummary> {
+  const external = await deleteMemoriesWithMemoryService(userId, companionIds);
+  if (external.attempted && external.failed > 0) {
+    return {
+      localDeleted: 0,
+      external
+    };
+  }
+
+  const localResult = await MemoryModel.deleteMany({ userId });
+
+  return {
+    localDeleted: localResult.deletedCount ?? 0,
+    external
+  };
+}
+
 export function formatMemoriesForPrompt(memories: CompanionMemory[]): string {
   if (memories.length === 0) return "";
 
@@ -167,12 +197,16 @@ async function searchWithMemoryService(
   companionId: string,
   query: string
 ): Promise<CompanionMemory[] | null> {
-  const payload = await postMemoryService<ExternalMemorySearchResponse>("/memories/search", {
-    userId,
-    agentId: companionId,
-    query,
-    topK: env.TOP_K_MEMORIES
-  });
+  const payload = await requestMemoryService<ExternalMemorySearchResponse>(
+    "POST",
+    "/memories/search",
+    {
+      userId,
+      agentId: companionId,
+      query,
+      topK: env.TOP_K_MEMORIES
+    }
+  );
   if (!payload?.success || !Array.isArray(payload.memories)) return null;
 
   return payload.memories
@@ -199,27 +233,73 @@ async function rememberWithMemoryService(
     candidate.importance > best.importance ? candidate : best
   );
 
-  const result = await postMemoryService<{ success?: boolean }>("/memories/add", {
-    userId: input.userId,
-    agentId: input.companionId,
-    text: compactedText,
-    metadata: {
-      source: "chat",
-      provider: "main-backend",
-      conversationId: input.conversationId,
-      sourceMessageId: input.sourceMessageId,
-      companionId: input.companionId,
-      kind: strongestCandidate.kind,
-      importance: strongestCandidate.importance,
-      candidateCount: candidates.length,
-      candidateKinds: [...new Set(candidates.map((candidate) => candidate.kind))]
+  const result = await requestMemoryService<{ success?: boolean }>(
+    "POST",
+    "/memories/add",
+    {
+      userId: input.userId,
+      agentId: input.companionId,
+      text: compactedText,
+      metadata: {
+        source: "chat",
+        provider: "main-backend",
+        conversationId: input.conversationId,
+        sourceMessageId: input.sourceMessageId,
+        companionId: input.companionId,
+        kind: strongestCandidate.kind,
+        importance: strongestCandidate.importance,
+        candidateCount: candidates.length,
+        candidateKinds: [...new Set(candidates.map((candidate) => candidate.kind))]
+      }
     }
-  });
+  );
 
   return Boolean(result?.success);
 }
 
-async function postMemoryService<T>(path: string, body: unknown): Promise<T | null> {
+async function deleteMemoriesWithMemoryService(
+  userId: string,
+  companionIds: string[]
+): Promise<MemoryDeleteSummary["external"]> {
+  const summary = {
+    attempted: false,
+    deleted: 0,
+    failed: 0
+  };
+  if (!isMemoryServiceConfigured()) return summary;
+
+  summary.attempted = true;
+  const uniqueCompanionIds = [...new Set(companionIds.map((id) => id.trim()).filter(Boolean))];
+  for (const companionId of uniqueCompanionIds) {
+    const listPath = `/memories?userId=${encodeURIComponent(userId)}&agentId=${encodeURIComponent(companionId)}`;
+    const payload = await requestMemoryService<ExternalMemorySearchResponse>("GET", listPath);
+    if (!payload?.success || !Array.isArray(payload.memories)) {
+      summary.failed += 1;
+      continue;
+    }
+
+    for (const memory of payload.memories) {
+      if (!memory.id) continue;
+      const result = await requestMemoryService<{ success?: boolean }>(
+        "DELETE",
+        `/memories/${encodeURIComponent(memory.id)}`
+      );
+      if (result?.success) {
+        summary.deleted += 1;
+      } else {
+        summary.failed += 1;
+      }
+    }
+  }
+
+  return summary;
+}
+
+async function requestMemoryService<T>(
+  method: "GET" | "POST" | "DELETE",
+  path: string,
+  body?: unknown
+): Promise<T | null> {
   const baseUrl = env.MEMORY_SERVICE_URL.trim().replace(/\/$/, "");
   const apiKey = env.MEMORY_SERVICE_API_KEY.trim();
   if (!baseUrl || !apiKey) return null;
@@ -228,13 +308,13 @@ async function postMemoryService<T>(path: string, body: unknown): Promise<T | nu
   const timeout = setTimeout(() => controller.abort(), env.MEMORY_SERVICE_TIMEOUT_MS);
   try {
     const response = await fetch(`${baseUrl}${path}`, {
-      method: "POST",
+      method,
       headers: {
         Accept: "application/json",
         "Content-Type": "application/json",
         "X-Memory-Key": apiKey
       },
-      body: JSON.stringify(body),
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       signal: controller.signal
     });
     if (!response.ok) return null;

@@ -20,6 +20,13 @@ const emailCodeSchema = new Schema(
       type: String,
       required: true
     },
+    purpose: {
+      type: String,
+      required: true,
+      enum: ["sign_in", "account_deletion"],
+      default: "sign_in",
+      index: true
+    },
     attempts: {
       type: Number,
       required: true,
@@ -44,6 +51,7 @@ export type EmailCodeDocument = {
   email: string;
   name?: string | null;
   codeHash: string;
+  purpose?: "sign_in" | "account_deletion";
   attempts: number;
   expiresAt: Date;
   consumedAt?: Date | null;

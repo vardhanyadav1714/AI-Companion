@@ -25,6 +25,16 @@ describe("tokens", () => {
     expect(() => verifyAccessToken(token)).toThrow(AppError);
     expect(() => verifyAccessToken(token)).toThrow("Invalid auth token");
   });
+
+  it("issues and verifies short-lived account deletion tokens", async () => {
+    const { issueAccountDeletionToken, verifyAccountDeletionToken, verifyAccessToken } =
+      await import("./tokens.js");
+
+    const token = issueAccountDeletionToken("user-id");
+
+    expect(verifyAccountDeletionToken(token).sub).toBe("user-id");
+    expect(() => verifyAccessToken(token)).toThrow("Access token required");
+  });
 });
 
 function signTokenPayload(payload: string): string {

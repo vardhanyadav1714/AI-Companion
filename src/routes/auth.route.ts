@@ -46,6 +46,12 @@ const refreshSchema = z.object({
   refreshToken: z.string().trim().min(20)
 });
 
+const signInCodeFilter = (email: string) => ({
+  email,
+  consumedAt: { $exists: false },
+  $or: [{ purpose: "sign_in" }, { purpose: { $exists: false } }]
+});
+
 export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
   app.post("/email/start", async (request) => {
     const body = emailStartSchema.parse(request.body);
@@ -55,13 +61,11 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
       ? env.PLAY_STORE_TEST_OTP
       : randomInt(100_000, 1_000_000).toString();
 
-    await EmailCodeModel.updateMany(
-      { email, consumedAt: { $exists: false } },
-      { $set: { consumedAt: new Date() } }
-    );
+    await EmailCodeModel.updateMany(signInCodeFilter(email), { $set: { consumedAt: new Date() } });
     await EmailCodeModel.create({
       email,
       name: body.name,
+      purpose: "sign_in",
       codeHash: hashSecret(email, code),
       expiresAt: new Date(Date.now() + 10 * 60 * 1000)
     });
@@ -82,8 +86,7 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
     const body = emailVerifySchema.parse(request.body);
     const email = body.email.trim().toLowerCase();
     const codeRecord = await EmailCodeModel.findOne({
-      email,
-      consumedAt: { $exists: false },
+      ...signInCodeFilter(email),
       expiresAt: { $gt: new Date() }
     }).sort({ createdAt: -1 });
 

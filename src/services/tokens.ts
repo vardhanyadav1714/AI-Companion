@@ -3,7 +3,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { env } from "../config/index.js";
 import { AppError } from "../errors/app-error.js";
 
-type TokenUse = "access" | "refresh";
+type TokenUse = "access" | "refresh" | "account_deletion";
 
 type TokenPayload = {
   sub: string;
@@ -21,6 +21,10 @@ export function issueRefreshToken(userId: string): string {
   return issueToken(userId, "refresh", env.JWT_REFRESH_TOKEN_TTL);
 }
 
+export function issueAccountDeletionToken(userId: string): string {
+  return issueToken(userId, "account_deletion", env.ACCOUNT_DELETION_TOKEN_TTL);
+}
+
 export function verifyAccessToken(token: string): VerifiedToken {
   const payload = verifyToken(token);
   if (payload.tokenUse !== "access") {
@@ -33,6 +37,14 @@ export function verifyRefreshToken(token: string): VerifiedToken {
   const payload = verifyToken(token);
   if (payload.tokenUse !== "refresh") {
     throw new AppError("Refresh token required", "AUTHENTICATION_REQUIRED", 401);
+  }
+  return payload;
+}
+
+export function verifyAccountDeletionToken(token: string): VerifiedToken {
+  const payload = verifyToken(token);
+  if (payload.tokenUse !== "account_deletion") {
+    throw new AppError("Account deletion token required", "AUTHENTICATION_REQUIRED", 401);
   }
   return payload;
 }
@@ -71,7 +83,7 @@ function parseTokenPayload(encodedPayload: string): TokenPayload {
     const decoded = JSON.parse(Buffer.from(encodedPayload, "base64url").toString("utf8")) as Partial<TokenPayload>;
     if (
       typeof decoded.sub !== "string" ||
-      (decoded.tokenUse !== "access" && decoded.tokenUse !== "refresh") ||
+      !isTokenUse(decoded.tokenUse) ||
       typeof decoded.exp !== "number" ||
       !Number.isFinite(decoded.exp)
     ) {
@@ -85,6 +97,10 @@ function parseTokenPayload(encodedPayload: string): TokenPayload {
   } catch {
     throw new AppError("Invalid auth token", "AUTHENTICATION_REQUIRED", 401);
   }
+}
+
+function isTokenUse(value: unknown): value is TokenUse {
+  return value === "access" || value === "refresh" || value === "account_deletion";
 }
 
 function sign(value: string): string {

@@ -74,6 +74,12 @@ POST /api/v1/conversations/:conversationId/messages
 POST /api/v1/voice/chat
 
 POST /api/v1/reports
+
+GET  /account/delete
+POST /api/v1/account-deletion/email/start
+POST /api/v1/account-deletion/email/verify
+POST /api/v1/account-deletion/google/verify
+POST /api/v1/account-deletion/confirm
 ```
 
 Voice flow:
@@ -132,6 +138,23 @@ User prompt -> backend guardrail classifier blocks explicit/unsafe requests befo
 -> Android "Report reply" menu -> POST /api/v1/reports -> MongoDB reports collection
 ```
 
+Account deletion flow:
+
+```text
+Public web URL /account/delete
+-> existing user verifies ownership with email OTP or Google Sign-In
+-> backend issues a short-lived account deletion token
+-> user types DELETE and confirms
+-> backend deletes profile, chats, messages, local memories, reports, OTP records,
+   mobile auth codes, subscription records, and Mem0/Qdrant memories when configured
+```
+
+Use this URL in Google Play Console Data safety account deletion:
+
+```text
+https://api.merigf.com/account/delete
+```
+
 For Android Google sign-in, add the backend callback URL to Google Cloud as an authorized redirect URI:
 
 ```text
@@ -156,6 +179,7 @@ HOST=0.0.0.0
 MONGODB_URI=your-coolify-or-atlas-mongodb-uri
 MONGODB_DATABASE=meri_gf
 JWT_SECRET=your-long-random-production-secret
+ACCOUNT_DELETION_TOKEN_TTL=10m
 CORS_ORIGIN=https://your-frontend-domain.com
 
 # Sarvam voice
