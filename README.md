@@ -12,9 +12,10 @@ The backend now includes the foundation plus the first app-facing API surface:
 - JWT-style access/refresh tokens signed with `JWT_SECRET`
 - Authenticated profile, conversation, and message routes
 - MongoDB-backed chat history with an OpenAI-compatible AI provider fallback
-- Long-term companion memory with embeddings stored in MongoDB
+- Long-term companion memory through optional Mem0/Qdrant service with MongoDB fallback
 - Sarvam-backed voice chat that transcribes user audio and returns Eva's reply as speech
 - Razorpay subscription checkout for the monthly Eva Premium plan
+- Backend safety guardrails for explicit/unsafe AI content and an authenticated report endpoint
 
 ## Local Development
 
@@ -71,6 +72,8 @@ GET  /api/v1/conversations/:conversationId/messages
 POST /api/v1/conversations/:conversationId/messages
 
 POST /api/v1/voice/chat
+
+POST /api/v1/reports
 ```
 
 Voice flow:
@@ -83,8 +86,10 @@ Android microphone -> POST /api/v1/voice/chat -> Sarvam STT -> AI chat provider
 Memory flow:
 
 ```text
-User text or voice transcript -> memory extractor -> free local-hash embeddings
--> MongoDB memories collection -> semantic retrieval before the next AI reply
+User text or voice transcript -> candidate memory filter
+-> Mem0/Qdrant memory service when MEMORY_SERVICE_ENABLED=true
+-> MongoDB memory fallback if the memory service is unavailable
+-> semantic retrieval before the next AI reply
 -> Eva replies with relevant long-term context
 ```
 
@@ -96,6 +101,11 @@ personal companion memories without adding another bill.
 For Coolify MongoDB, keep `MEMORY_SEARCH_MODE=local`. This stores embeddings in
 MongoDB and computes cosine similarity inside the API, which works with a normal
 MongoDB container.
+
+If you deployed the separate AI Companion Memory Service, set
+`MEMORY_SERVICE_ENABLED=true`, `MEMORY_SERVICE_URL`, and `MEMORY_SERVICE_API_KEY`
+in this backend. The backend sends the same `X-Memory-Key` header that Swagger
+uses for the memory service.
 
 Use `MEMORY_SEARCH_MODE=mongodb-vector` only when your MongoDB deployment supports
 MongoDB Vector Search through Atlas or a self-managed/local deployment with
@@ -111,6 +121,15 @@ Android Premium screen -> POST /api/v1/subscriptions/checkout
 -> User authorises recurring payment
 -> Android resumes and calls POST /api/v1/subscriptions/sync
 -> Backend fetches the latest Razorpay status and stores it in MongoDB
+```
+
+Safety/reporting flow:
+
+```text
+User prompt -> backend guardrail classifier blocks explicit/unsafe requests before LLM
+-> AI provider receives safety/persona/language instructions
+-> suspicious generated replies are replaced locally instead of making extra calls
+-> Android "Report reply" menu -> POST /api/v1/reports -> MongoDB reports collection
 ```
 
 For Android Google sign-in, add the backend callback URL to Google Cloud as an authorized redirect URI:
@@ -157,6 +176,9 @@ AI_PROVIDER=openai-compatible
 AI_API_BASE_URL=https://api.deepseek.com
 AI_API_KEY=your-deepseek-api-key
 AI_MODEL=deepseek-v4-flash
+AI_HISTORY_MESSAGES=8
+AI_MAX_OUTPUT_TOKENS=190
+AI_REPLY_RETRY_ENABLED=false
 
 # Free embeddings and long-term memory
 # local-hash needs no API key. Keep local memory search for normal Coolify MongoDB.
@@ -164,6 +186,13 @@ EMBEDDING_PROVIDER=local-hash
 EMBEDDING_API_BASE_URL=
 EMBEDDING_API_KEY=
 EMBEDDING_MODEL=local-hash-v1
+
+# External Mem0 + Qdrant memory service
+MEMORY_SERVICE_ENABLED=true
+MEMORY_SERVICE_URL=https://your-memory-service-domain.com
+MEMORY_SERVICE_API_KEY=your-memory-service-api-key
+MEMORY_SERVICE_TIMEOUT_MS=4500
+
 MEMORY_ENABLED=true
 MEMORY_SEARCH_MODE=local
 MEMORY_VECTOR_INDEX_NAME=eva_memory_vector_index
@@ -189,6 +218,8 @@ PLAY_STORE_TEST_OTP=123456
 ```
 
 Do not use `localhost` for `MONGODB_URI` in Coolify unless MongoDB is running inside the same container.
+
+When `MEMORY_SERVICE_ENABLED=true`, the backend searches and writes the external Mem0/Qdrant service first. If that service times out or fails, the backend falls back to the built-in MongoDB memory flow so chat replies keep working.
 
 For Play Store app access instructions, use:
 

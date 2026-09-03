@@ -1,4 +1,9 @@
 import { env } from "../config/index.js";
+import {
+  buildGuardrailReply,
+  buildSafetySystemPrompt,
+  replyViolatesGuardrails
+} from "./companion-guardrails.js";
 import { formatMemoriesForPrompt, type CompanionMemory } from "./companion-memory.js";
 import {
   buildCompanionPersonaPrompt,
@@ -77,6 +82,9 @@ export async function generateEvaReply(
   companionId = "eva",
   personalityMode = "natural"
 ): Promise<string> {
+  const guardrailReply = buildGuardrailReply(content, history);
+  if (guardrailReply) return guardrailReply;
+
   if (env.AI_API_BASE_URL && env.AI_API_KEY && env.AI_MODEL) {
     const reply = await tryOpenAICompatibleReply(
       content,
@@ -101,6 +109,7 @@ async function tryOpenAICompatibleReply(
   const languageInstruction = buildNearestLanguageInstruction(content, history);
   const systemPrompt = [
     baseSystemPrompt,
+    buildSafetySystemPrompt(),
     buildCompanionPersonaPrompt(companionId, personalityMode),
     buildTurnControlPrompt(content, history),
     formatMemoriesForPrompt(memories)
@@ -110,11 +119,14 @@ async function tryOpenAICompatibleReply(
 
   const messages: ChatMessage[] = [
     { role: "system", content: systemPrompt },
-    ...history.slice(-12),
+    ...history.slice(-env.AI_HISTORY_MESSAGES),
     { role: "system", content: languageInstruction },
     { role: "user", content }
   ];
   const firstReply = await requestChatCompletion(messages, 0.62);
+  if (firstReply && replyViolatesGuardrails(firstReply)) {
+    return buildGuardrailReply(content, history) ?? localEvaReply(content, companionId, personalityMode);
+  }
   if (
     !firstReply ||
     (replyMatchesLanguageMode(firstReply, mode) && replyMatchesFeminineCompanionVoice(firstReply))
@@ -122,10 +134,14 @@ async function tryOpenAICompatibleReply(
     return firstReply;
   }
 
-  return requestChatCompletion(
+  if (!env.AI_REPLY_RETRY_ENABLED) {
+    return localEvaReply(content, companionId, personalityMode);
+  }
+
+  const retryReply = await requestChatCompletion(
     [
       { role: "system", content: systemPrompt },
-      ...history.slice(-12),
+      ...history.slice(-env.AI_HISTORY_MESSAGES),
       {
         role: "system",
         content: [
@@ -141,6 +157,10 @@ async function tryOpenAICompatibleReply(
     ],
     0.35
   );
+  if (!retryReply || replyViolatesGuardrails(retryReply)) {
+    return localEvaReply(content, companionId, personalityMode);
+  }
+  return retryReply;
 }
 
 function replyMatchesFeminineCompanionVoice(reply: string): boolean {
@@ -171,7 +191,7 @@ async function requestChatCompletion(
       model: env.AI_MODEL,
       messages,
       temperature,
-      max_tokens: 190
+      max_tokens: env.AI_MAX_OUTPUT_TOKENS
     })
   }).catch(() => null);
 

@@ -2,6 +2,7 @@ import type { FastifyInstance, FastifyRequest } from "fastify";
 import mongoose from "mongoose";
 import { z } from "zod";
 
+import { env } from "../config/index.js";
 import { AppError } from "../errors/app-error.js";
 import { requireAuth } from "../middleware/auth.js";
 import { ConversationModel } from "../models/conversation.model.js";
@@ -50,7 +51,7 @@ export async function registerVoiceRoutes(app: FastifyInstance): Promise<void> {
       conversationId
     })
       .sort({ createdAt: -1 })
-      .limit(12)
+      .limit(env.AI_HISTORY_MESSAGES)
       .lean<MessageLike[]>();
     const history = recent.reverse().map((message) => ({
       role: message.role,

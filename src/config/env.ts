@@ -77,11 +77,27 @@ const envSchema = z.object({
   AI_API_BASE_URL: z.string().optional().default(""),
   AI_API_KEY: z.string().optional().default(""),
   AI_MODEL: z.string().optional().default(""),
+  AI_HISTORY_MESSAGES: z.coerce.number().int().positive().max(20).default(8),
+  AI_MAX_OUTPUT_TOKENS: z.coerce.number().int().positive().max(600).default(190),
+  AI_REPLY_RETRY_ENABLED: z
+    .string()
+    .optional()
+    .default("false")
+    .transform((value) => value.toLowerCase() === "true"),
 
   EMBEDDING_PROVIDER: z.string().default("local-hash"),
   EMBEDDING_API_BASE_URL: z.string().optional().default(""),
   EMBEDDING_API_KEY: z.string().optional().default(""),
   EMBEDDING_MODEL: z.string().optional().default(""),
+
+  MEMORY_SERVICE_ENABLED: z
+    .string()
+    .optional()
+    .default("false")
+    .transform((value) => value.toLowerCase() === "true"),
+  MEMORY_SERVICE_URL: z.string().optional().default(""),
+  MEMORY_SERVICE_API_KEY: z.string().optional().default(""),
+  MEMORY_SERVICE_TIMEOUT_MS: z.coerce.number().int().positive().default(4500),
 
   MEMORY_ENABLED: z
     .string()

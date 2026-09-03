@@ -32,8 +32,26 @@ type VectorSearchResult = {
   score?: number;
 };
 
+type ExternalMemoryItem = {
+  memory?: string;
+  text?: string;
+  content?: string;
+  score?: number;
+  metadata?: Record<string, unknown>;
+  categories?: string[];
+};
+
+type ExternalMemorySearchResponse = {
+  success?: boolean;
+  memories?: ExternalMemoryItem[];
+};
+
 export type MemoryHealth = {
   enabled: boolean;
+  provider: "memory-service" | "mongodb";
+  memoryServiceEnabled: boolean;
+  memoryServiceConfigured: boolean;
+  memoryServiceUrlHost: string;
   searchMode: string;
   vectorIndexName: string;
   topK: number;
@@ -42,8 +60,13 @@ export type MemoryHealth = {
 };
 
 export function getMemoryHealth(): MemoryHealth {
+  const memoryServiceConfigured = isMemoryServiceConfigured();
   return {
     enabled: env.MEMORY_ENABLED,
+    provider: memoryServiceConfigured ? "memory-service" : "mongodb",
+    memoryServiceEnabled: env.MEMORY_SERVICE_ENABLED,
+    memoryServiceConfigured,
+    memoryServiceUrlHost: getUrlHost(env.MEMORY_SERVICE_URL),
     searchMode: env.MEMORY_SEARCH_MODE,
     vectorIndexName: env.MEMORY_VECTOR_INDEX_NAME,
     topK: env.TOP_K_MEMORIES,
@@ -58,6 +81,11 @@ export async function getRelevantMemories(
   query: string
 ): Promise<CompanionMemory[]> {
   if (!env.MEMORY_ENABLED) return [];
+
+  if (isMemoryServiceConfigured()) {
+    const externalMemories = await searchWithMemoryService(userId, companionId, query);
+    if (externalMemories) return externalMemories;
+  }
 
   const queryEmbedding = await createEmbedding(query);
   if (!queryEmbedding) return [];
@@ -83,6 +111,11 @@ export async function rememberConversationTurn(input: {
 
   const candidates = extractMemoryCandidates(input.userContent);
   if (candidates.length === 0) return;
+
+  if (isMemoryServiceConfigured()) {
+    const storedExternally = await rememberWithMemoryService(input, candidates);
+    if (storedExternally) return;
+  }
 
   await Promise.all(
     candidates.map(async (candidate) => {
@@ -119,7 +152,7 @@ export function formatMemoriesForPrompt(memories: CompanionMemory[]): string {
   if (memories.length === 0) return "";
 
   const formatted = memories
-    .map((memory) => `- ${memory.content}`)
+    .map((memory) => `- ${truncate(memory.content, 180)}`)
     .join("\n");
 
   return [
@@ -127,6 +160,90 @@ export function formatMemoriesForPrompt(memories: CompanionMemory[]): string {
     formatted,
     "Use these memories naturally only when they help. Do not mention that you retrieved memories."
   ].join("\n");
+}
+
+async function searchWithMemoryService(
+  userId: string,
+  companionId: string,
+  query: string
+): Promise<CompanionMemory[] | null> {
+  const payload = await postMemoryService<ExternalMemorySearchResponse>("/memories/search", {
+    userId,
+    agentId: companionId,
+    query,
+    topK: env.TOP_K_MEMORIES
+  });
+  if (!payload?.success || !Array.isArray(payload.memories)) return null;
+
+  return payload.memories
+    .map(externalMemoryToCompanionMemory)
+    .filter((memory): memory is CompanionMemory => Boolean(memory))
+    .slice(0, env.TOP_K_MEMORIES);
+}
+
+async function rememberWithMemoryService(
+  input: {
+    userId: string;
+    conversationId: string;
+    sourceMessageId: string;
+    companionId: string;
+    userContent: string;
+  },
+  candidates: MemoryCandidate[]
+): Promise<boolean> {
+  const compactedText = candidates
+    .map((candidate) => candidate.content)
+    .join("\n")
+    .slice(0, 900);
+  const strongestCandidate = candidates.reduce((best, candidate) =>
+    candidate.importance > best.importance ? candidate : best
+  );
+
+  const result = await postMemoryService<{ success?: boolean }>("/memories/add", {
+    userId: input.userId,
+    agentId: input.companionId,
+    text: compactedText,
+    metadata: {
+      source: "chat",
+      provider: "main-backend",
+      conversationId: input.conversationId,
+      sourceMessageId: input.sourceMessageId,
+      companionId: input.companionId,
+      kind: strongestCandidate.kind,
+      importance: strongestCandidate.importance,
+      candidateCount: candidates.length,
+      candidateKinds: [...new Set(candidates.map((candidate) => candidate.kind))]
+    }
+  });
+
+  return Boolean(result?.success);
+}
+
+async function postMemoryService<T>(path: string, body: unknown): Promise<T | null> {
+  const baseUrl = env.MEMORY_SERVICE_URL.trim().replace(/\/$/, "");
+  const apiKey = env.MEMORY_SERVICE_API_KEY.trim();
+  if (!baseUrl || !apiKey) return null;
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), env.MEMORY_SERVICE_TIMEOUT_MS);
+  try {
+    const response = await fetch(`${baseUrl}${path}`, {
+      method: "POST",
+      headers: {
+        Accept: "application/json",
+        "Content-Type": "application/json",
+        "X-Memory-Key": apiKey
+      },
+      body: JSON.stringify(body),
+      signal: controller.signal
+    });
+    if (!response.ok) return null;
+    return (await response.json()) as T;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timeout);
+  }
 }
 
 async function searchWithMongoVector(
@@ -195,6 +312,39 @@ async function searchLocally(
     .filter((memory) => memory.score >= env.MEMORY_SIMILARITY_THRESHOLD)
     .sort((left, right) => right.score - left.score || right.importance - left.importance)
     .slice(0, env.TOP_K_MEMORIES);
+}
+
+function externalMemoryToCompanionMemory(item: ExternalMemoryItem): CompanionMemory | null {
+  const content = (item.memory ?? item.text ?? item.content ?? "").trim();
+  if (!content) return null;
+
+  const kindValue = typeof item.metadata?.kind === "string" ? item.metadata.kind : "";
+  const importanceValue = item.metadata?.importance;
+  const importance =
+    typeof importanceValue === "number" && Number.isFinite(importanceValue)
+      ? Math.min(5, Math.max(1, importanceValue))
+      : 3;
+
+  return {
+    content,
+    kind: isMemoryKind(kindValue) ? kindValue : "general",
+    importance,
+    score: typeof item.score === "number" && Number.isFinite(item.score) ? item.score : 1
+  };
+}
+
+function isMemoryServiceConfigured(): boolean {
+  return (
+    env.MEMORY_SERVICE_ENABLED &&
+    Boolean(env.MEMORY_SERVICE_URL.trim()) &&
+    Boolean(env.MEMORY_SERVICE_API_KEY.trim())
+  );
+}
+
+function isMemoryKind(value: string): value is MemoryKind {
+  return ["preference", "identity", "emotion", "relationship", "life_event", "general"].includes(
+    value
+  );
 }
 
 function extractMemoryCandidates(content: string): MemoryCandidate[] {
@@ -346,4 +496,13 @@ function truncate(value: string, maxLength: number): string {
 
 function toObjectId(value: string): mongoose.Types.ObjectId {
   return new mongoose.Types.ObjectId(value);
+}
+
+function getUrlHost(rawUrl: string): string {
+  if (!rawUrl) return "";
+  try {
+    return new URL(rawUrl).host;
+  } catch {
+    return "";
+  }
 }

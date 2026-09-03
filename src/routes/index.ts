@@ -4,6 +4,7 @@ import { registerAuthRoutes } from "./auth.route.js";
 import { registerConversationRoutes } from "./conversations.route.js";
 import { registerHealthRoutes } from "./health.route.js";
 import { registerProfileRoutes } from "./profile.route.js";
+import { registerReportRoutes } from "./reports.route.js";
 import { registerSubscriptionRoutes } from "./subscriptions.route.js";
 import { registerVoiceRoutes } from "./voice.route.js";
 
@@ -14,4 +15,5 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
   await app.register(registerConversationRoutes, { prefix: "/api/v1/conversations" });
   await app.register(registerVoiceRoutes, { prefix: "/api/v1/voice" });
   await app.register(registerSubscriptionRoutes, { prefix: "/api/v1/subscriptions" });
+  await app.register(registerReportRoutes, { prefix: "/api/v1/reports" });
 }
