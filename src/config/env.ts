@@ -46,7 +46,7 @@ const envSchema = z.object({
     .transform((value) => value.toLowerCase() === "true"),
   PLAY_STORE_TEST_EMAIL: z.preprocess(
     blankAsUndefined,
-    z.string().email().default("vardhanyadavnawada@gmail.com")
+    z.string().email().default("vardhanyadav01001@gmail.com")
   ),
   PLAY_STORE_TEST_OTP: z.preprocess(
     blankAsUndefined,

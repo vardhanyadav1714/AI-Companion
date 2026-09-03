@@ -213,7 +213,7 @@ RAZORPAY_SUBSCRIPTION_TOTAL_COUNT=120
 
 # Play Store review account
 PLAY_STORE_TEST_LOGIN_ENABLED=true
-PLAY_STORE_TEST_EMAIL=vardhanyadavnawada@gmail.com
+PLAY_STORE_TEST_EMAIL=vardhanyadav01001@gmail.com
 PLAY_STORE_TEST_OTP=123456
 ```
 
@@ -223,7 +223,7 @@ When `MEMORY_SERVICE_ENABLED=true`, the backend searches and writes the external
 
 For Play Store app access instructions, use:
 
-- Email: `vardhanyadavnawada@gmail.com`
+- Email: `vardhanyadav01001@gmail.com`
 - OTP: `123456`
 
 The backend still creates a normal 10-minute email-code record for this test account, but skips Resend for it. All other email logins continue using random 6-digit OTPs sent through Resend.
