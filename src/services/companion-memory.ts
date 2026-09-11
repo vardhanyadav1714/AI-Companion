@@ -4,6 +4,9 @@ import { env } from "../config/index.js";
 import { MemoryModel, type MemoryKind } from "../models/memory.model.js";
 import { createEmbedding, getEmbeddingProviderHealth } from "./embeddings.js";
 
+export const SHARED_MEMORY_AGENT_ID = "eva_user_profile";
+const LEGACY_DEFAULT_AGENT_ID = "eva";
+
 type MemoryCandidate = {
   content: string;
   kind: MemoryKind;
@@ -94,7 +97,7 @@ export async function getRelevantMemories(
 
   if (isMemoryServiceConfigured()) {
     const externalMemories = await searchWithMemoryService(userId, companionId, query);
-    if (externalMemories) return externalMemories;
+    if (externalMemories?.length) return externalMemories;
   }
 
   const queryEmbedding = await createEmbedding(query);
@@ -135,7 +138,7 @@ export async function rememberConversationTurn(input: {
       await MemoryModel.updateOne(
         {
           userId: toObjectId(input.userId),
-          companionId: input.companionId,
+          companionId: SHARED_MEMORY_AGENT_ID,
           content: candidate.content
         },
         {
@@ -147,6 +150,8 @@ export async function rememberConversationTurn(input: {
             embedding,
             metadata: {
               source: "chat",
+              visibleAcrossCompanions: true,
+              originalCompanionId: input.companionId,
               embeddingProvider: env.EMBEDDING_PROVIDER,
               embeddingModel: env.EMBEDDING_MODEL
             }
@@ -197,22 +202,36 @@ async function searchWithMemoryService(
   companionId: string,
   query: string
 ): Promise<CompanionMemory[] | null> {
-  const payload = await requestMemoryService<ExternalMemorySearchResponse>(
-    "POST",
-    "/memories/search",
-    {
-      userId,
-      agentId: companionId,
-      query,
-      topK: env.TOP_K_MEMORIES
-    }
-  );
-  if (!payload?.success || !Array.isArray(payload.memories)) return null;
+  const found: CompanionMemory[] = [];
+  let receivedValidResponse = false;
 
-  return payload.memories
-    .map(externalMemoryToCompanionMemory)
-    .filter((memory): memory is CompanionMemory => Boolean(memory))
-    .slice(0, env.TOP_K_MEMORIES);
+  for (const agentId of memorySearchAgentIds(companionId)) {
+    const payload = await requestMemoryService<ExternalMemorySearchResponse>(
+      "POST",
+      "/memories/search",
+      {
+        userId,
+        agentId,
+        query,
+        topK: env.TOP_K_MEMORIES
+      }
+    );
+    if (!payload?.success || !Array.isArray(payload.memories)) {
+      if (!receivedValidResponse) return null;
+      continue;
+    }
+
+    receivedValidResponse = true;
+    found.push(
+      ...payload.memories
+        .map(externalMemoryToCompanionMemory)
+        .filter((memory): memory is CompanionMemory => Boolean(memory))
+    );
+
+    if (dedupeMemories(found).length >= env.TOP_K_MEMORIES) break;
+  }
+
+  return receivedValidResponse ? dedupeMemories(found).slice(0, env.TOP_K_MEMORIES) : null;
 }
 
 async function rememberWithMemoryService(
@@ -238,11 +257,13 @@ async function rememberWithMemoryService(
     "/memories/add",
     {
       userId: input.userId,
-      agentId: input.companionId,
+      agentId: SHARED_MEMORY_AGENT_ID,
       text: compactedText,
       metadata: {
         source: "chat",
         provider: "main-backend",
+        visibleAcrossCompanions: true,
+        sharedAgentId: SHARED_MEMORY_AGENT_ID,
         conversationId: input.conversationId,
         sourceMessageId: input.sourceMessageId,
         companionId: input.companionId,
@@ -269,7 +290,13 @@ async function deleteMemoriesWithMemoryService(
   if (!isMemoryServiceConfigured()) return summary;
 
   summary.attempted = true;
-  const uniqueCompanionIds = [...new Set(companionIds.map((id) => id.trim()).filter(Boolean))];
+  const uniqueCompanionIds = [
+    ...new Set(
+      [SHARED_MEMORY_AGENT_ID, ...companionIds]
+        .map((id) => id.trim())
+        .filter(Boolean)
+    )
+  ];
   for (const companionId of uniqueCompanionIds) {
     const listPath = `/memories?userId=${encodeURIComponent(userId)}&agentId=${encodeURIComponent(companionId)}`;
     const payload = await requestMemoryService<ExternalMemorySearchResponse>("GET", listPath);
@@ -328,7 +355,7 @@ async function requestMemoryService<T>(
 
 async function searchWithMongoVector(
   userId: string,
-  companionId: string,
+  _companionId: string,
   queryEmbedding: number[]
 ): Promise<CompanionMemory[]> {
   const pipeline: mongoose.PipelineStage[] = [
@@ -340,8 +367,7 @@ async function searchWithMongoVector(
         numCandidates: env.MEMORY_VECTOR_NUM_CANDIDATES,
         limit: env.TOP_K_MEMORIES,
         filter: {
-          userId: toObjectId(userId),
-          companionId
+          userId: toObjectId(userId)
         }
       }
     },
@@ -369,12 +395,11 @@ async function searchWithMongoVector(
 
 async function searchLocally(
   userId: string,
-  companionId: string,
+  _companionId: string,
   queryEmbedding: number[]
 ): Promise<CompanionMemory[]> {
   const memories = await MemoryModel.find({
     userId: toObjectId(userId),
-    companionId,
     embedding: { $exists: true }
   })
     .select("+embedding content kind importance createdAt")
@@ -392,6 +417,35 @@ async function searchLocally(
     .filter((memory) => memory.score >= env.MEMORY_SIMILARITY_THRESHOLD)
     .sort((left, right) => right.score - left.score || right.importance - left.importance)
     .slice(0, env.TOP_K_MEMORIES);
+}
+
+export function memorySearchAgentIds(companionId: string): string[] {
+  return [
+    ...new Set(
+      [SHARED_MEMORY_AGENT_ID, companionId, LEGACY_DEFAULT_AGENT_ID]
+        .map((id) => id.trim())
+        .filter(Boolean)
+    )
+  ];
+}
+
+function dedupeMemories(memories: CompanionMemory[]): CompanionMemory[] {
+  const byContent = new Map<string, CompanionMemory>();
+  for (const memory of memories) {
+    const key = memory.content.toLowerCase();
+    const existing = byContent.get(key);
+    if (
+      !existing ||
+      memory.score > existing.score ||
+      (memory.score === existing.score && memory.importance > existing.importance)
+    ) {
+      byContent.set(key, memory);
+    }
+  }
+
+  return [...byContent.values()].sort(
+    (left, right) => right.score - left.score || right.importance - left.importance
+  );
 }
 
 function externalMemoryToCompanionMemory(item: ExternalMemoryItem): CompanionMemory | null {
