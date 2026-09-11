@@ -1,6 +1,7 @@
 import { env } from "../config/index.js";
 import {
   buildGuardrailReply,
+  buildGuardrailReplyForUnsafeOutput,
   buildSafetySystemPrompt,
   replyViolatesGuardrails
 } from "./companion-guardrails.js";
@@ -125,7 +126,7 @@ async function tryOpenAICompatibleReply(
   ];
   const firstReply = await requestChatCompletion(messages, 0.62);
   if (firstReply && replyViolatesGuardrails(firstReply)) {
-    return buildGuardrailReply(content, history) ?? localEvaReply(content, companionId, personalityMode);
+    return buildGuardrailReplyForUnsafeOutput(content, history);
   }
   if (
     !firstReply ||
@@ -158,7 +159,7 @@ async function tryOpenAICompatibleReply(
     0.35
   );
   if (!retryReply || replyViolatesGuardrails(retryReply)) {
-    return localEvaReply(content, companionId, personalityMode);
+    return buildGuardrailReplyForUnsafeOutput(content, history);
   }
   return retryReply;
 }

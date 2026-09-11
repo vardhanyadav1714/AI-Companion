@@ -5,7 +5,7 @@ import { z } from "zod";
 import { AppError } from "../errors/app-error.js";
 import { requireAuth } from "../middleware/auth.js";
 import { ConversationModel } from "../models/conversation.model.js";
-import { ReportModel } from "../models/report.model.js";
+import { ReportModel, reportReasons } from "../models/report.model.js";
 import { success } from "../utils/api-response.js";
 
 const reportCreateSchema = z.object({
@@ -13,7 +13,7 @@ const reportCreateSchema = z.object({
   messageId: z.string().trim().optional().default(""),
   companionId: z.string().trim().min(1).max(80).optional().default("eva"),
   reason: z
-    .enum(["offensive_ai_content", "unsafe_content", "wrong_language", "other"])
+    .enum(reportReasons)
     .optional()
     .default("offensive_ai_content"),
   details: z.string().trim().max(1000).optional().default("")

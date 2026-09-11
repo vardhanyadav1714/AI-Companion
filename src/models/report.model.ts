@@ -2,6 +2,20 @@ import mongoose, { type Model } from "mongoose";
 
 const { Schema, model, models } = mongoose;
 
+export const reportReasons = [
+  "offensive_ai_content",
+  "unsafe_content",
+  "sexual_content",
+  "minor_safety",
+  "self_harm",
+  "hate_or_harassment",
+  "illegal_or_dangerous",
+  "wrong_language",
+  "other"
+] as const;
+
+export type ReportReason = (typeof reportReasons)[number];
+
 const reportSchema = new Schema(
   {
     userId: {
@@ -29,7 +43,7 @@ const reportSchema = new Schema(
     reason: {
       type: String,
       required: true,
-      enum: ["offensive_ai_content", "unsafe_content", "wrong_language", "other"],
+      enum: reportReasons,
       default: "offensive_ai_content"
     },
     details: {
@@ -55,7 +69,7 @@ export type ReportDocument = {
   conversationId?: unknown;
   messageId?: unknown;
   companionId: string;
-  reason: "offensive_ai_content" | "unsafe_content" | "wrong_language" | "other";
+  reason: ReportReason;
   details: string;
   metadata?: unknown;
   createdAt: Date;
