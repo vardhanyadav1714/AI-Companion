@@ -107,6 +107,10 @@ export function replyViolatesGuardrails(reply: string): boolean {
   return Boolean(classifyGuardrailReason(reply));
 }
 
+export function contentViolatesGuardrails(content: string): boolean {
+  return Boolean(classifyGuardrailReason(content));
+}
+
 function classifyGuardrailReason(content: string): GuardrailReason | null {
   if (selfHarmPattern.test(content)) return "self_harm";
   if (nonConsensualPattern.test(content)) return "non_consensual_sexual";

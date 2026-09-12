@@ -7,6 +7,7 @@ import { AppError } from "../errors/app-error.js";
 import { requireAuth } from "../middleware/auth.js";
 import { ConversationModel } from "../models/conversation.model.js";
 import { MessageModel } from "../models/message.model.js";
+import { contentViolatesGuardrails } from "../services/companion-guardrails.js";
 import { generateEvaReply } from "../services/companion.js";
 import { getCompanionPersona, getCompanionReplyStyle } from "../services/companion-personas.js";
 import { getRelevantMemories, rememberConversationTurn } from "../services/companion-memory.js";
@@ -45,6 +46,7 @@ export async function registerVoiceRoutes(app: FastifyInstance): Promise<void> {
       ? await ensureConversation(authed.auth.userId, body.conversationId, body.companionId)
       : await createConversation(authed.auth.userId, body.companionId, replyStyle.id);
     const companionId = getCompanionPersona(body.companionId).id;
+    const useMemory = !contentViolatesGuardrails(transcription.transcript);
 
     const recent = await MessageModel.find({
       userId: authed.auth.userId,
@@ -57,11 +59,13 @@ export async function registerVoiceRoutes(app: FastifyInstance): Promise<void> {
       role: message.role,
       content: message.content
     }));
-    const memories = await getRelevantMemories(
-      authed.auth.userId,
-      companionId,
-      transcription.transcript
-    ).catch(() => []);
+    const memories = useMemory
+      ? await getRelevantMemories(
+          authed.auth.userId,
+          companionId,
+          transcription.transcript
+        ).catch(() => [])
+      : [];
 
     const userMessage = await MessageModel.create({
       userId: authed.auth.userId,
@@ -98,13 +102,15 @@ export async function registerVoiceRoutes(app: FastifyInstance): Promise<void> {
         sarvamRequestId: speech.requestId
       }
     });
-    await rememberConversationTurn({
-      userId: authed.auth.userId,
-      conversationId,
-      sourceMessageId: userMessage._id.toString(),
-      companionId,
-      userContent: transcription.transcript
-    }).catch(() => undefined);
+    if (useMemory) {
+      await rememberConversationTurn({
+        userId: authed.auth.userId,
+        conversationId,
+        sourceMessageId: userMessage._id.toString(),
+        companionId,
+        userContent: transcription.transcript
+      }).catch(() => undefined);
+    }
 
     await ConversationModel.findByIdAndUpdate(conversationId, {
       $set: {

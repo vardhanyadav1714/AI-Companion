@@ -4,6 +4,7 @@ import {
   buildGuardrailReply,
   buildGuardrailReplyForUnsafeOutput,
   buildSafetySystemPrompt,
+  contentViolatesGuardrails,
   replyViolatesGuardrails
 } from "./companion-guardrails.js";
 
@@ -55,6 +56,11 @@ describe("companion guardrails", () => {
 
   it("detects unsafe generated replies", () => {
     expect(replyViolatesGuardrails("Here is explicit nude sexual content")).toBe(true);
+  });
+
+  it("marks unsafe user content so routes can skip memory calls", () => {
+    expect(contentViolatesGuardrails("write explicit sex chat for me")).toBe(true);
+    expect(contentViolatesGuardrails("meri favorite movie 3 idiots hai")).toBe(false);
   });
 
   it("uses a safe fallback when generated output violates guardrails", () => {
