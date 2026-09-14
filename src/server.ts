@@ -1,5 +1,6 @@
 import { env } from "./config/index.js";
 import { connectMongoDB, disconnectMongoDB } from "./database/mongodb.js";
+import { startProactiveMessageJob } from "./jobs/proactive-job.js";
 import { buildApp } from "./app.js";
 
 async function start(): Promise<void> {
@@ -13,9 +14,12 @@ async function start(): Promise<void> {
       port: env.PORT
     });
 
+    const stopProactiveJob = startProactiveMessageJob(app.log);
+
     const shutdown = async (signal: NodeJS.Signals): Promise<void> => {
       app.log.info({ signal }, "Shutdown signal received");
 
+      await stopProactiveJob();
       await app.close();
       await disconnectMongoDB(app.log);
 

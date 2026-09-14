@@ -16,6 +16,7 @@ The backend now includes the foundation plus the first app-facing API surface:
 - Sarvam-backed voice chat that transcribes user audio and returns Eva's reply as speech
 - Razorpay subscription checkout for the monthly Eva Premium plan
 - Backend safety guardrails for explicit/unsafe AI content and an authenticated report endpoint
+- Proactive daily companion messages: users silent for `PROACTIVE_INACTIVITY_HOURS` get one AI-written check-in per day, stored in the chat and delivered as an FCM push
 
 ## Local Development
 
@@ -71,6 +72,9 @@ POST /api/v1/conversations
 GET  /api/v1/conversations/:conversationId/messages
 POST /api/v1/conversations/:conversationId/messages
 
+POST /api/v1/devices
+DELETE /api/v1/devices/:token
+
 POST /api/v1/voice/chat
 
 POST /api/v1/reports
@@ -97,6 +101,22 @@ User text or voice transcript -> candidate memory filter
 -> MongoDB memory fallback if the memory service is unavailable
 -> semantic retrieval before the next AI reply
 -> Eva replies with relevant long-term context
+```
+
+Proactive message flow:
+
+```text
+Android registers its FCM token via POST /api/v1/devices after sign-in
+-> in-process job scans every PROACTIVE_SCAN_INTERVAL_MINUTES
+-> users whose latest conversation is silent for PROACTIVE_INACTIVITY_HOURS
+   and who have not been pinged for PROACTIVE_DAILY_LIMIT_HOURS are eligible
+-> AI writes a short personal check-in (persona + memories + recent chat, language-matched)
+-> message is stored in the conversation and sent as a high-priority FCM data push
+-> Android shows the notification; tapping it opens that conversation
+
+Push delivery needs FCM_SERVICE_ACCOUNT_JSON (or FCM_SERVICE_ACCOUNT_B64) from
+Firebase console > Project settings > Service accounts. Without it, check-ins are
+still stored in the chat history but no push is sent.
 ```
 
 The free default is `EMBEDDING_PROVIDER=local-hash`. It runs in this backend and

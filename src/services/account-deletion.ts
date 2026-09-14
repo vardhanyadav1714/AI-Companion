@@ -2,6 +2,7 @@ import type { FastifyBaseLogger } from "fastify";
 
 import { AppError } from "../errors/app-error.js";
 import { ConversationModel } from "../models/conversation.model.js";
+import { DeviceTokenModel } from "../models/device-token.model.js";
 import { EmailCodeModel } from "../models/email-code.model.js";
 import { MessageModel } from "../models/message.model.js";
 import { MobileAuthCodeModel } from "../models/mobile-auth-code.model.js";
@@ -23,6 +24,7 @@ export type AccountDeletionResult = {
     subscriptions: number;
     emailCodes: number;
     mobileAuthCodes: number;
+    deviceTokens: number;
     externalMemories: number;
   };
 };
@@ -58,14 +60,16 @@ export async function deleteAccountData(
     reportResult,
     subscriptionResult,
     emailCodeResult,
-    mobileAuthCodeResult
+    mobileAuthCodeResult,
+    deviceTokenResult
   ] = await Promise.all([
     MessageModel.deleteMany({ userId }),
     ConversationModel.deleteMany({ userId }),
     ReportModel.deleteMany({ userId }),
     SubscriptionModel.deleteMany({ userId }),
     EmailCodeModel.deleteMany({ email: user.email }),
-    MobileAuthCodeModel.deleteMany({ userId })
+    MobileAuthCodeModel.deleteMany({ userId }),
+    DeviceTokenModel.deleteMany({ userId })
   ]);
 
   const userResult = await UserModel.deleteOne({ _id: userId });
@@ -77,7 +81,8 @@ export async function deleteAccountData(
       conversations: conversationResult.deletedCount ?? 0,
       messages: messageResult.deletedCount ?? 0,
       memories: memoryResult.localDeleted,
-      externalMemories: memoryResult.external.deleted
+      externalMemories: memoryResult.external.deleted,
+      deviceTokens: deviceTokenResult.deletedCount ?? 0
     },
     "Deleted Eva account and associated backend data"
   );
@@ -94,6 +99,7 @@ export async function deleteAccountData(
       subscriptions: subscriptionResult.deletedCount ?? 0,
       emailCodes: emailCodeResult.deletedCount ?? 0,
       mobileAuthCodes: mobileAuthCodeResult.deletedCount ?? 0,
+      deviceTokens: deviceTokenResult.deletedCount ?? 0,
       externalMemories: memoryResult.external.deleted
     }
   };

@@ -177,7 +177,9 @@ function replyMatchesFeminineCompanionVoice(reply: string): boolean {
   );
 }
 
-async function requestChatCompletion(
+export type CompanionChatMessage = ChatMessage;
+
+export async function requestChatCompletion(
   messages: ChatMessage[],
   temperature: number
 ): Promise<string | null> {

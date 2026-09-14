@@ -40,6 +40,9 @@ const userSchema = new Schema(
     },
     emailVerifiedAt: {
       type: Date
+    },
+    lastProactiveAt: {
+      type: Date
     }
   },
   {
@@ -56,6 +59,7 @@ export type UserDocument = {
   avatarUrl?: string | null;
   googleSub?: string | null;
   emailVerifiedAt?: Date | null;
+  lastProactiveAt?: Date | null;
 };
 
 export const UserModel =

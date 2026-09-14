@@ -100,6 +100,20 @@ const envSchema = z.object({
   MEMORY_SERVICE_API_KEY: z.string().optional().default(""),
   MEMORY_SERVICE_TIMEOUT_MS: z.coerce.number().int().positive().default(4500),
 
+  FCM_SERVICE_ACCOUNT_JSON: z.string().optional().default(""),
+  FCM_SERVICE_ACCOUNT_B64: z.string().optional().default(""),
+
+  PROACTIVE_MESSAGES_ENABLED: z
+    .string()
+    .optional()
+    .default("true")
+    .transform((value) => value.toLowerCase() === "true"),
+  PROACTIVE_SCAN_INTERVAL_MINUTES: z.coerce.number().int().positive().default(15),
+  PROACTIVE_INACTIVITY_HOURS: z.coerce.number().min(0.5).max(168).default(8),
+  PROACTIVE_DAILY_LIMIT_HOURS: z.coerce.number().min(1).max(168).default(24),
+  PROACTIVE_MAX_IDLE_DAYS: z.coerce.number().int().min(0).default(0),
+  PROACTIVE_MAX_PER_RUN: z.coerce.number().int().positive().default(100),
+
   MEMORY_ENABLED: z
     .string()
     .optional()
