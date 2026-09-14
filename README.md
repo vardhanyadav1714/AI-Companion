@@ -17,6 +17,8 @@ The backend now includes the foundation plus the first app-facing API surface:
 - Razorpay subscription checkout for the monthly Eva Premium plan
 - Backend safety guardrails for explicit/unsafe AI content and an authenticated report endpoint
 - Proactive daily companion messages: users silent for `PROACTIVE_INACTIVITY_HOURS` get one AI-written check-in per day, stored in the chat and delivered as an FCM push
+- Free message quota: new users get `FREE_MESSAGE_LIMIT` free messages (text + voice), enforced server-side; the API returns 402 `MESSAGE_LIMIT_REACHED` when exhausted and the app opens the paywall
+- Dual payment providers: Razorpay checkout plus Google Play Billing purchases verified through the Play Developer API
 
 ## Local Development
 
@@ -66,6 +68,7 @@ GET  /api/v1/subscriptions/plan
 GET  /api/v1/subscriptions/me
 POST /api/v1/subscriptions/checkout
 POST /api/v1/subscriptions/sync
+POST /api/v1/subscriptions/google/verify
 
 GET  /api/v1/conversations
 POST /api/v1/conversations
@@ -117,6 +120,24 @@ Android registers its FCM token via POST /api/v1/devices after sign-in
 Push delivery needs FCM_SERVICE_ACCOUNT_JSON (or FCM_SERVICE_ACCOUNT_B64) from
 Firebase console > Project settings > Service accounts. Without it, check-ins are
 still stored in the chat history but no push is sent.
+```
+
+Free quota and payments flow:
+
+```text
+Every user message (text or voice) consumes one free slot atomically
+-> premium users (Razorpay or Google Play entitlement active) bypass the quota
+-> at FREE_MESSAGE_LIMIT the API replies 402 MESSAGE_LIMIT_REACHED
+-> the app opens the paywall; /api/v1/subscriptions/me returns usage counts
+   so the app can show "N free messages left" right after sign-in
+
+Razorpay: POST /subscriptions/checkout -> Razorpay web checkout -> /sync verifies
+Google Play: Play Billing purchase -> POST /subscriptions/google/verify verifies
+the token through the Play Developer API (GOOGLE_PLAY_SERVICE_ACCOUNT_JSON) and
+stores the entitlement; /sync re-verifies it so renewals and expiries stay fresh
+
+Memories are shared across all companions: writes go to the shared
+`eva_user_profile` agent and every companion searches that pool.
 ```
 
 The free default is `EMBEDDING_PROVIDER=local-hash`. It runs in this backend and

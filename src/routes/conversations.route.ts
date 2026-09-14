@@ -11,6 +11,7 @@ import { contentViolatesGuardrails } from "../services/companion-guardrails.js";
 import { generateEvaReply } from "../services/companion.js";
 import { getCompanionPersona, getCompanionReplyStyle } from "../services/companion-personas.js";
 import { getRelevantMemories, rememberConversationTurn } from "../services/companion-memory.js";
+import { consumeMessageQuota } from "../services/message-quota.js";
 import { success } from "../utils/api-response.js";
 
 type ConversationLike = {
@@ -108,6 +109,7 @@ export async function registerConversationRoutes(app: FastifyInstance): Promise<
     }
     const companionId = conversation.companionId;
     const useMemory = !contentViolatesGuardrails(body.content);
+    await consumeMessageQuota(authed.auth.userId);
 
     const recent = await MessageModel.find({
       userId: authed.auth.userId,

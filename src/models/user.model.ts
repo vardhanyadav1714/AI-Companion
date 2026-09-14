@@ -43,6 +43,11 @@ const userSchema = new Schema(
     },
     lastProactiveAt: {
       type: Date
+    },
+    freeMessagesUsed: {
+      type: Number,
+      default: 0,
+      min: 0
     }
   },
   {
@@ -60,6 +65,7 @@ export type UserDocument = {
   googleSub?: string | null;
   emailVerifiedAt?: Date | null;
   lastProactiveAt?: Date | null;
+  freeMessagesUsed?: number;
 };
 
 export const UserModel =

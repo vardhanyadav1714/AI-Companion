@@ -5,6 +5,11 @@ import { AppError } from "../errors/app-error.js";
 import { requireAuth } from "../middleware/auth.js";
 import { SubscriptionModel, type SubscriptionDocument } from "../models/subscription.model.js";
 import {
+  isAllowedPlayProduct,
+  verifyPlaySubscription
+} from "../services/google-play.js";
+import { getQuotaOverview } from "../services/message-quota.js";
+import {
   createRazorpaySubscription,
   dateFromUnixSeconds,
   fetchRazorpaySubscription,
@@ -18,19 +23,32 @@ const checkoutSchema = z.object({
   planId: z.string().trim().optional()
 });
 
+const googleVerifySchema = z.object({
+  purchaseToken: z.string().trim().min(8).max(4096),
+  productId: z.string().trim().min(1).max(200)
+});
+
 export async function registerSubscriptionRoutes(app: FastifyInstance): Promise<void> {
   app.get("/plan", async () => success(getPremiumPlan()));
 
   app.get("/me", async (request: FastifyRequest) => {
     const authed = await requireAuth(request);
     const subscription = await latestSyncedSubscription(authed.auth.userId);
-    return success(serializeState(subscription));
+    const usage = await getQuotaOverview(authed.auth.userId);
+    return success({
+      ...serializeState(subscription),
+      usage
+    });
   });
 
   app.post("/sync", async (request: FastifyRequest) => {
     const authed = await requireAuth(request);
     const subscription = await latestSyncedSubscription(authed.auth.userId, true);
-    return success(serializeState(subscription));
+    const usage = await getQuotaOverview(authed.auth.userId);
+    return success({
+      ...serializeState(subscription),
+      usage
+    });
   });
 
   app.post("/checkout", async (request: FastifyRequest) => {
@@ -92,6 +110,73 @@ export async function registerSubscriptionRoutes(app: FastifyInstance): Promise<
       }
     });
   });
+
+  app.post("/google/verify", async (request: FastifyRequest) => {
+    const authed = await requireAuth(request);
+    const body = googleVerifySchema.parse(request.body);
+    if (!isAllowedPlayProduct(body.productId)) {
+      throw AppError.badRequest("Unknown Google Play product");
+    }
+
+    const verification = await verifyPlaySubscription(body.purchaseToken, body.productId);
+    const plan = getPremiumPlan();
+
+    const subscription = await SubscriptionModel.findOneAndUpdate(
+      { providerSubscriptionId: body.purchaseToken },
+      {
+        $set: {
+          userId: authed.auth.userId,
+          provider: "google_play",
+          planId: verification.productId,
+          planName: plan.name,
+          amount: plan.amount,
+          currency: plan.currency,
+          status: mapPlayStatus(verification.state),
+          active: verification.active,
+          currentStart: null,
+          currentEnd: verification.expiryTime,
+          endedAt: null,
+          lastSyncedAt: new Date(),
+          providerPayload: verification.raw
+        }
+      },
+      { upsert: true, new: true, setDefaultsOnInsert: true }
+    );
+
+    const usage = await getQuotaOverview(authed.auth.userId);
+    return success({
+      subscription: serializeState(subscription.toObject() as SubscriptionDocument),
+      usage
+    });
+  });
+}
+
+function mapPlayStatus(state: string): SubscriptionDocument["status"] {
+  if (state === "SUBSCRIPTION_STATE_ACTIVE" || state === "SUBSCRIPTION_STATE_IN_GRACE_PERIOD") {
+    return "active";
+  }
+  if (
+    state === "SUBSCRIPTION_STATE_PENDING" ||
+    state === "SUBSCRIPTION_STATE_PENDING_PURCHASE_CANCELED"
+  ) {
+    return "pending";
+  }
+  if (
+    state === "SUBSCRIPTION_STATE_ON_HOLD" ||
+    state === "SUBSCRIPTION_STATE_PAUSED"
+  ) {
+    return "halted";
+  }
+  if (
+    state === "SUBSCRIPTION_STATE_CANCELED" ||
+    state === "SUBSCRIPTION_STATE_DID_NOT_RENEW"
+  ) {
+    return "cancelled";
+  }
+  if (state === "SUBSCRIPTION_STATE_EXPIRED") {
+    return "expired";
+  }
+  return "unknown";
 }
 
 async function latestSyncedSubscription(
@@ -116,6 +201,27 @@ async function latestSyncedSubscription(
 async function syncSubscription(subscription: SubscriptionDocument): Promise<SubscriptionDocument> {
   if (!subscription.providerSubscriptionId) {
     return subscription;
+  }
+
+  if (subscription.provider === "google_play") {
+    const verification = await verifyPlaySubscription(
+      subscription.providerSubscriptionId,
+      subscription.planId
+    );
+    const updated = await SubscriptionModel.findByIdAndUpdate(
+      subscription._id.toString(),
+      {
+        $set: {
+          status: mapPlayStatus(verification.state),
+          active: verification.active,
+          currentEnd: verification.expiryTime,
+          lastSyncedAt: new Date(),
+          providerPayload: verification.raw
+        }
+      },
+      { new: true }
+    );
+    return (updated?.toObject() as SubscriptionDocument | undefined) ?? subscription;
   }
 
   const remote = await fetchRazorpaySubscription(subscription.providerSubscriptionId);

@@ -103,6 +103,13 @@ const envSchema = z.object({
   FCM_SERVICE_ACCOUNT_JSON: z.string().optional().default(""),
   FCM_SERVICE_ACCOUNT_B64: z.string().optional().default(""),
 
+  FREE_MESSAGE_LIMIT: z.coerce.number().int().min(0).default(10),
+
+  GOOGLE_PLAY_SERVICE_ACCOUNT_JSON: z.string().optional().default(""),
+  GOOGLE_PLAY_SERVICE_ACCOUNT_B64: z.string().optional().default(""),
+  GOOGLE_PLAY_PACKAGE_NAME: z.string().optional().default("com.eva.ai"),
+  GOOGLE_PLAY_PRODUCT_IDS: z.string().optional().default("eva_premium_monthly"),
+
   PROACTIVE_MESSAGES_ENABLED: z
     .string()
     .optional()

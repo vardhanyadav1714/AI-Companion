@@ -11,6 +11,7 @@ import { contentViolatesGuardrails } from "../services/companion-guardrails.js";
 import { generateEvaReply } from "../services/companion.js";
 import { getCompanionPersona, getCompanionReplyStyle } from "../services/companion-personas.js";
 import { getRelevantMemories, rememberConversationTurn } from "../services/companion-memory.js";
+import { consumeMessageQuota } from "../services/message-quota.js";
 import { synthesizeWithSarvam, transcribeWithSarvam } from "../services/sarvam.js";
 import { success } from "../utils/api-response.js";
 
@@ -47,6 +48,7 @@ export async function registerVoiceRoutes(app: FastifyInstance): Promise<void> {
       : await createConversation(authed.auth.userId, body.companionId, replyStyle.id);
     const companionId = getCompanionPersona(body.companionId).id;
     const useMemory = !contentViolatesGuardrails(transcription.transcript);
+    await consumeMessageQuota(authed.auth.userId);
 
     const recent = await MessageModel.find({
       userId: authed.auth.userId,

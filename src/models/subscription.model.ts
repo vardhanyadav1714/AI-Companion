@@ -92,10 +92,12 @@ const subscriptionSchema = new Schema(
 subscriptionSchema.index({ userId: 1, updatedAt: -1 });
 subscriptionSchema.index({ providerSubscriptionId: 1 }, { unique: true, sparse: true });
 
+export type SubscriptionProvider = "razorpay" | "google_play";
+
 export type SubscriptionDocument = {
   _id: { toString(): string };
   userId: unknown;
-  provider: "razorpay";
+  provider: SubscriptionProvider;
   providerSubscriptionId?: string | null;
   planId: string;
   planName: string;

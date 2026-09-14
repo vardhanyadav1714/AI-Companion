@@ -3,6 +3,7 @@ export type ErrorCode =
   | "VALIDATION_ERROR"
   | "AUTHENTICATION_REQUIRED"
   | "FORBIDDEN"
+  | "MESSAGE_LIMIT_REACHED"
   | "NOT_FOUND"
   | "RATE_LIMITED"
   | "INTERNAL_SERVER_ERROR"
@@ -32,5 +33,14 @@ export class AppError extends Error {
 
   public static serviceUnavailable(message = "Service unavailable", details?: unknown): AppError {
     return new AppError(message, "SERVICE_UNAVAILABLE", 503, details);
+  }
+
+  public static messageLimitReached(freeLimit: number): AppError {
+    return new AppError(
+      `You have used all ${freeLimit} free messages. Upgrade to Premium for unlimited chats.`,
+      "MESSAGE_LIMIT_REACHED",
+      402,
+      { freeLimit }
+    );
   }
 }
