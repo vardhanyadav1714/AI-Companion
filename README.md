@@ -19,6 +19,8 @@ The backend now includes the foundation plus the first app-facing API surface:
 - Proactive daily companion messages: users silent for `PROACTIVE_INACTIVITY_HOURS` get one AI-written check-in per day, stored in the chat and delivered as an FCM push
 - Free message quota: new users get `FREE_MESSAGE_LIMIT` free messages (text + voice), enforced server-side; the API returns 402 `MESSAGE_LIMIT_REACHED` when exhausted and the app opens the paywall
 - Dual payment providers: Razorpay checkout plus Google Play Billing purchases verified through the Play Developer API
+- Age gate: users share their date of birth once; known minors are blocked from chatting (`AGE_RESTRICTED`, minimum age via `MINIMUM_USER_AGE`). Raw DOB is stored on the user record only, never sent to the AI prompt
+- Editable profile: PUT /api/v1/profile updates display name, preferred name, occupation and date of birth
 
 ## Local Development
 

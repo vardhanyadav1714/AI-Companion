@@ -48,6 +48,9 @@ const userSchema = new Schema(
       type: Number,
       default: 0,
       min: 0
+    },
+    dateOfBirth: {
+      type: Date
     }
   },
   {
@@ -66,6 +69,7 @@ export type UserDocument = {
   emailVerifiedAt?: Date | null;
   lastProactiveAt?: Date | null;
   freeMessagesUsed?: number;
+  dateOfBirth?: Date | null;
 };
 
 export const UserModel =

@@ -2,6 +2,7 @@ import { env } from "../config/index.js";
 import { AppError } from "../errors/app-error.js";
 import { SubscriptionModel } from "../models/subscription.model.js";
 import { UserModel } from "../models/user.model.js";
+import { ageFromDate } from "./users.js";
 
 export type MessageQuotaOverview = {
   premium: boolean;
@@ -35,6 +36,8 @@ export async function getQuotaOverview(userId: string): Promise<MessageQuotaOver
  * free limit is exhausted. Premium users always pass without consuming.
  */
 export async function consumeMessageQuota(userId: string): Promise<MessageQuotaOverview> {
+  await ensureAdultUser(userId);
+
   if (await isPremiumActive(userId)) {
     return {
       premium: true,
@@ -75,4 +78,20 @@ export async function isPremiumActive(userId: string): Promise<boolean> {
     return false;
   }
   return true;
+}
+
+/**
+ * Hard gate for known minors. A missing date of birth is not treated as
+ * under-age; the app prompts for it instead.
+ */
+export async function ensureAdultUser(userId: string): Promise<void> {
+  const user = await UserModel.findById(userId)
+    .select("dateOfBirth")
+    .lean<{ dateOfBirth?: Date | null } | null>();
+  const dateOfBirth = user?.dateOfBirth;
+  if (!dateOfBirth) return;
+
+  if (ageFromDate(new Date(dateOfBirth)) < env.MINIMUM_USER_AGE) {
+    throw AppError.ageRestricted(env.MINIMUM_USER_AGE);
+  }
 }

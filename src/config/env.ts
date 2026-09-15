@@ -104,6 +104,7 @@ const envSchema = z.object({
   FCM_SERVICE_ACCOUNT_B64: z.string().optional().default(""),
 
   FREE_MESSAGE_LIMIT: z.coerce.number().int().min(0).default(10),
+  MINIMUM_USER_AGE: z.coerce.number().int().min(13).max(99).default(18),
 
   GOOGLE_PLAY_SERVICE_ACCOUNT_JSON: z.string().optional().default(""),
   GOOGLE_PLAY_SERVICE_ACCOUNT_B64: z.string().optional().default(""),

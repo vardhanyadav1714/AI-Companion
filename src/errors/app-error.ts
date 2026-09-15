@@ -4,6 +4,7 @@ export type ErrorCode =
   | "AUTHENTICATION_REQUIRED"
   | "FORBIDDEN"
   | "MESSAGE_LIMIT_REACHED"
+  | "AGE_RESTRICTED"
   | "NOT_FOUND"
   | "RATE_LIMITED"
   | "INTERNAL_SERVER_ERROR"
@@ -33,6 +34,15 @@ export class AppError extends Error {
 
   public static serviceUnavailable(message = "Service unavailable", details?: unknown): AppError {
     return new AppError(message, "SERVICE_UNAVAILABLE", 503, details);
+  }
+
+  public static ageRestricted(minimumAge: number): AppError {
+    return new AppError(
+      `You must be at least ${minimumAge} years old to use Eva.`,
+      "AGE_RESTRICTED",
+      403,
+      { minimumAge }
+    );
   }
 
   public static messageLimitReached(freeLimit: number): AppError {

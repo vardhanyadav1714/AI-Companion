@@ -8,6 +8,7 @@ export type UserLike = {
   occupation?: string | null;
   avatarUrl?: string | null;
   googleSub?: string | null;
+  dateOfBirth?: Date | null;
 };
 
 export type SerializedUser = {
@@ -26,8 +27,18 @@ export function serializeUser(user: UserLike): SerializedUser {
     email: user.email,
     ...(user.preferredName ? { preferredName: user.preferredName } : {}),
     ...(user.occupation ? { occupation: user.occupation } : {}),
-    ...(user.avatarUrl ? { avatarUrl: user.avatarUrl } : {})
+    ...(user.avatarUrl ? { avatarUrl: user.avatarUrl } : {}),
+    ...(user.dateOfBirth ? { dateOfBirth: user.dateOfBirth.toISOString() } : {})
   };
+}
+
+export function ageFromDate(dateOfBirth: Date, now = new Date()): number {
+  let age = now.getFullYear() - dateOfBirth.getFullYear();
+  const monthDiff = now.getMonth() - dateOfBirth.getMonth();
+  if (monthDiff < 0 || (monthDiff === 0 && now.getDate() < dateOfBirth.getDate())) {
+    age -= 1;
+  }
+  return age;
 }
 
 export async function findOrCreateEmailUser(email: string, name?: string): Promise<UserLike> {
