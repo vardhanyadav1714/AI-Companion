@@ -122,6 +122,11 @@ Android registers its FCM token via POST /api/v1/devices after sign-in
 Push delivery needs FCM_SERVICE_ACCOUNT_JSON (or FCM_SERVICE_ACCOUNT_B64) from
 Firebase console > Project settings > Service accounts. Without it, check-ins are
 still stored in the chat history but no push is sent.
+
+Subscription confirmation delivery also requires the same server-only
+`PAYMENT_CONFIRMATION_TOKEN` as the subscription worker. The worker calls
+`POST /internal/payment-confirmation`; this is not a Google Play credential.
+Google Play verification still uses the `GOOGLE_PLAY_*` variables below.
 ```
 
 Free quota and payments flow:
@@ -274,7 +279,7 @@ RAZORPAY_KEY_ID=your-razorpay-key-id
 RAZORPAY_KEY_SECRET=your-razorpay-key-secret
 RAZORPAY_SUBSCRIPTION_PLAN_ID=plan_TRv3HKpujDyFoS
 RAZORPAY_SUBSCRIPTION_PLAN_NAME=Eva Premium Monthly
-RAZORPAY_SUBSCRIPTION_AMOUNT=29900
+RAZORPAY_SUBSCRIPTION_AMOUNT=49900
 RAZORPAY_SUBSCRIPTION_CURRENCY=INR
 RAZORPAY_SUBSCRIPTION_TOTAL_COUNT=120
 

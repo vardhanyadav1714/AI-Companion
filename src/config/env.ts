@@ -102,6 +102,7 @@ const envSchema = z.object({
 
   FCM_SERVICE_ACCOUNT_JSON: z.string().optional().default(""),
   FCM_SERVICE_ACCOUNT_B64: z.string().optional().default(""),
+  PAYMENT_CONFIRMATION_TOKEN: z.string().optional().default(""),
 
   FREE_MESSAGE_LIMIT: z.coerce.number().int().min(0).default(10),
   MINIMUM_USER_AGE: z.coerce.number().int().min(13).max(99).default(18),
