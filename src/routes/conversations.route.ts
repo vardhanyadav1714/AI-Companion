@@ -109,7 +109,7 @@ export async function registerConversationRoutes(app: FastifyInstance): Promise<
     }
     const companionId = conversation.companionId;
     const useMemory = !contentViolatesGuardrails(body.content);
-    await consumeMessageQuota(authed.auth.userId);
+    const usage = await consumeMessageQuota(authed.auth.userId);
 
     const recent = await MessageModel.find({
       userId: authed.auth.userId,
@@ -180,7 +180,8 @@ export async function registerConversationRoutes(app: FastifyInstance): Promise<
       conversationId,
       userMessage: serializeMessage(userMessage.toObject() as MessageLike),
       assistantMessage: serializeMessage(assistantMessage.toObject() as MessageLike),
-      reply
+      reply,
+      usage
     });
   });
 }

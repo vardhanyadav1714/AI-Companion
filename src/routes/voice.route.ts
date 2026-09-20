@@ -48,7 +48,7 @@ export async function registerVoiceRoutes(app: FastifyInstance): Promise<void> {
       : await createConversation(authed.auth.userId, body.companionId, replyStyle.id);
     const companionId = getCompanionPersona(body.companionId).id;
     const useMemory = !contentViolatesGuardrails(transcription.transcript);
-    await consumeMessageQuota(authed.auth.userId);
+    const usage = await consumeMessageQuota(authed.auth.userId);
 
     const recent = await MessageModel.find({
       userId: authed.auth.userId,
@@ -131,7 +131,8 @@ export async function registerVoiceRoutes(app: FastifyInstance): Promise<void> {
         mimeType: speech.mimeType
       },
       userMessage: serializeMessage(userMessage.toObject() as MessageLike),
-      assistantMessage: serializeMessage(assistantMessage.toObject() as MessageLike)
+      assistantMessage: serializeMessage(assistantMessage.toObject() as MessageLike),
+      usage
     });
   });
 }

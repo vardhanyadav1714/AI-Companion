@@ -58,7 +58,7 @@ const envSchema = z.object({
   RAZORPAY_KEY_SECRET: z.string().optional().default(""),
   RAZORPAY_SUBSCRIPTION_PLAN_ID: z.string().optional().default("plan_TRv3HKpujDyFoS"),
   RAZORPAY_SUBSCRIPTION_PLAN_NAME: z.string().optional().default("Eva Premium Monthly"),
-  RAZORPAY_SUBSCRIPTION_AMOUNT: z.coerce.number().int().positive().default(29900),
+  RAZORPAY_SUBSCRIPTION_AMOUNT: z.coerce.number().int().positive().default(49900),
   RAZORPAY_SUBSCRIPTION_CURRENCY: z.string().optional().default("INR"),
   RAZORPAY_SUBSCRIPTION_TOTAL_COUNT: z.coerce.number().int().positive().default(120),
 
