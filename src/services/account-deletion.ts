@@ -9,6 +9,7 @@ import { MobileAuthCodeModel } from "../models/mobile-auth-code.model.js";
 import { ReportModel } from "../models/report.model.js";
 import { SubscriptionModel } from "../models/subscription.model.js";
 import { UserModel, type UserDocument } from "../models/user.model.js";
+import { UserProfileModel } from "../models/user-profile.model.js";
 import { companionPersonas } from "./companion-personas.js";
 import { deleteMemoriesForUser } from "./companion-memory.js";
 
@@ -72,6 +73,7 @@ export async function deleteAccountData(
     DeviceTokenModel.deleteMany({ userId })
   ]);
 
+  await UserProfileModel.deleteMany({ userId });
   const userResult = await UserModel.deleteOne({ _id: userId });
 
   logger?.info(

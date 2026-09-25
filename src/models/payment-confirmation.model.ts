@@ -16,6 +16,7 @@ const paymentConfirmationSchema = new Schema(
 );
 
 export type PaymentConfirmationDocument = {
+  updatedAt: Date;
   _id: { toString(): string };
   eventId: string;
   userId: string;

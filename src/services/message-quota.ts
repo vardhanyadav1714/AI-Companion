@@ -3,6 +3,7 @@ import { AppError } from "../errors/app-error.js";
 import { SubscriptionModel } from "../models/subscription.model.js";
 import { UserModel } from "../models/user.model.js";
 import { ageFromDate } from "./users.js";
+import { subscriptionsServiceEnabled, subscriptionRequest, type Entitlement } from "./subscriptions-client.js";
 
 export type MessageQuotaOverview = {
   premium: boolean;
@@ -68,6 +69,9 @@ export async function consumeMessageQuota(userId: string): Promise<MessageQuotaO
 }
 
 export async function isPremiumActive(userId: string): Promise<boolean> {
+  if (subscriptionsServiceEnabled()) {
+    return (await subscriptionRequest<Entitlement>(`/subscriptions/${encodeURIComponent(userId)}`)).active;
+  }
   const subscription = await SubscriptionModel.findOne({ userId, active: true })
     .sort({ updatedAt: -1 })
     .lean<{ currentEnd?: Date | null } | null>();

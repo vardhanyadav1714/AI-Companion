@@ -5,6 +5,9 @@ import { env } from "../config/index.js";
 import { AppError } from "../errors/app-error.js";
 import { requireAuth } from "../middleware/auth.js";
 import { UserModel } from "../models/user.model.js";
+import { UserProfileModel } from "../models/user-profile.model.js";
+import { syncProfileMemory } from "../services/companion-memory.js";
+import { serializeUser } from "../services/users.js";
 import { ageFromDate } from "../services/users.js";
 import { success } from "../utils/api-response.js";
 
@@ -55,7 +58,20 @@ export async function registerProfileRoutes(app: FastifyInstance): Promise<void>
       new: true
     });
 
+    if (!user) throw AppError.notFound("User not found");
+    await UserProfileModel.updateOne({ userId: authed.auth.userId }, {
+      $set: {
+        preferredName: user.preferredName || user.name,
+        occupation: user.occupation || "",
+        dateOfBirth: user.dateOfBirth,
+        ...(dateOfBirth ? { onboardingCompletedAt: new Date() } : {})
+      },
+      $unset: { memorySyncedAt: 1 }
+    }, { upsert: true });
+    await syncProfileMemory(authed.auth.userId);
+
     return success({
+      ...serializeUser(user),
       displayName: user?.name ?? authed.auth.user.name,
       preferredName: user?.preferredName ?? "",
       occupation: user?.occupation ?? "",

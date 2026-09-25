@@ -2,6 +2,7 @@ import mongoose from "mongoose";
 
 import { env } from "../config/index.js";
 import { MemoryModel, type MemoryKind } from "../models/memory.model.js";
+import { UserProfileModel } from "../models/user-profile.model.js";
 import { createEmbedding, getEmbeddingProviderHealth } from "./embeddings.js";
 
 export const SHARED_MEMORY_AGENT_ID = "eva_user_profile";
@@ -95,22 +96,52 @@ export async function getRelevantMemories(
 ): Promise<CompanionMemory[]> {
   if (!env.MEMORY_ENABLED) return [];
 
-  if (isMemoryServiceConfigured()) {
-    const externalMemories = await searchWithMemoryService(userId, companionId, query);
-    if (externalMemories?.length) return externalMemories;
-  }
+  const profile = await UserProfileModel.findOne({ userId }).lean();
+  const profileFacts = profile ? profileMemoryText(profile) : "";
+  const profileMemories: CompanionMemory[] = profileFacts
+    ? [{ content: profileFacts, kind: "identity", importance: 5, score: 1 }]
+    : [];
+
+  const externalMemories = isMemoryServiceConfigured()
+    ? await searchWithMemoryService(userId, companionId, query) ?? [] : [];
+  const merge = (local: CompanionMemory[]) => [...profileMemories,
+    ...dedupeMemories([...externalMemories, ...local])].slice(0, env.TOP_K_MEMORIES);
 
   const queryEmbedding = await createEmbedding(query);
-  if (!queryEmbedding) return [];
+  if (!queryEmbedding) return merge([]);
 
   if (env.MEMORY_SEARCH_MODE === "mongodb-vector") {
     const vectorResults = await searchWithMongoVector(userId, companionId, queryEmbedding).catch(
       () => null
     );
-    if (vectorResults) return vectorResults;
+    if (vectorResults) return merge(vectorResults);
   }
 
-  return searchLocally(userId, companionId, queryEmbedding);
+  return merge(await searchLocally(userId, companionId, queryEmbedding));
+}
+
+function profileMemoryText(profile: Record<string, unknown>): string {
+  return [
+    profile.preferredName ? `User prefers to be called ${profile.preferredName}.` : "",
+    profile.occupation ? `User occupation: ${profile.occupation}.` : "",
+    profile.dateOfBirth instanceof Date ? `User birthday: ${profile.dateOfBirth.toISOString().slice(0, 10)}.` : ""
+  ].filter(Boolean).join(" ");
+}
+
+export async function syncProfileMemory(userId: string): Promise<void> {
+  if (!env.MEMORY_ENABLED || !isMemoryServiceConfigured()) return;
+  const profile = await UserProfileModel.findOne({ userId }).lean();
+  if (!profile || profile.memorySyncedAt) return;
+  const text = profileMemoryText(profile);
+  if (!text) return;
+  const result = await requestMemoryService<{ success?: boolean }>("POST", "/memories/add", {
+    userId, agentId: SHARED_MEMORY_AGENT_ID, text,
+    metadata: { source: "user_profile", visibleAcrossCompanions: true, kind: "identity", importance: 5 }
+  });
+  if (result?.success) await UserProfileModel.updateOne(
+    { _id: profile._id, updatedAt: profile.updatedAt },
+    { $set: { memorySyncedAt: new Date() } }
+  );
 }
 
 export async function rememberConversationTurn(input: {
@@ -125,15 +156,9 @@ export async function rememberConversationTurn(input: {
   const candidates = extractMemoryCandidates(input.userContent);
   if (candidates.length === 0) return;
 
-  if (isMemoryServiceConfigured()) {
-    const storedExternally = await rememberWithMemoryService(input, candidates);
-    if (storedExternally) return;
-  }
-
   await Promise.all(
     candidates.map(async (candidate) => {
       const embedding = await createEmbedding(candidate.content);
-      if (!embedding) return;
 
       await MemoryModel.updateOne(
         {
@@ -147,7 +172,7 @@ export async function rememberConversationTurn(input: {
             sourceMessageId: toObjectId(input.sourceMessageId),
             kind: candidate.kind,
             importance: candidate.importance,
-            embedding,
+            ...(embedding ? { embedding } : {}),
             metadata: {
               source: "chat",
               visibleAcrossCompanions: true,
@@ -155,12 +180,33 @@ export async function rememberConversationTurn(input: {
               embeddingProvider: env.EMBEDDING_PROVIDER,
               embeddingModel: env.EMBEDDING_MODEL
             }
-          }
+          },
+          $unset: { memorySyncedAt: 1 }
         },
         { upsert: true }
       );
     })
   );
+  await syncPendingChatMemories(input.userId);
+}
+
+export async function syncPendingChatMemories(userId?: string): Promise<void> {
+  if (!env.MEMORY_ENABLED || !isMemoryServiceConfigured()) return;
+  const pending = await MemoryModel.find({
+    companionId: SHARED_MEMORY_AGENT_ID, memorySyncedAt: { $exists: false },
+    ...(userId ? { userId: toObjectId(userId) } : {})
+  }).sort({ updatedAt: 1 }).limit(20).lean();
+  for (const memory of pending) {
+    const result = await requestMemoryService<{ success?: boolean }>("POST", "/memories/add", {
+      userId: String(memory.userId), agentId: SHARED_MEMORY_AGENT_ID, text: memory.content,
+      metadata: { source: "chat", sourceMessageId: String(memory.sourceMessageId),
+        visibleAcrossCompanions: true, kind: memory.kind, importance: memory.importance }
+    });
+    if (result?.success) await MemoryModel.updateOne(
+      { _id: memory._id, updatedAt: memory.updatedAt },
+      { $set: { memorySyncedAt: new Date() } }
+    );
+  }
 }
 
 export async function deleteMemoriesForUser(

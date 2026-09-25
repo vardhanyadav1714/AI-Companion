@@ -18,8 +18,10 @@ import {
   isReusableCheckoutStatus
 } from "../services/razorpay-subscriptions.js";
 import { success } from "../utils/api-response.js";
+import { subscriptionsServiceEnabled, subscriptionRequest, cacheEntitlement, type Entitlement } from "../services/subscriptions-client.js";
 
 const checkoutSchema = z.object({
+  externalTransactionToken: z.string().min(1).max(4096).optional(),
   planId: z.string().trim().optional()
 });
 
@@ -54,6 +56,17 @@ export async function registerSubscriptionRoutes(app: FastifyInstance): Promise<
   app.post("/checkout", async (request: FastifyRequest) => {
     const authed = await requireAuth(request);
     const body = checkoutSchema.parse(request.body ?? {});
+    if (subscriptionsServiceEnabled()) {
+      const checkout = await subscriptionRequest<{ checkoutUrl: string; subscription: Entitlement }>("/subscriptions/checkout/razorpay", {
+        userId: authed.auth.userId, email: authed.auth.user.email, name: authed.auth.user.name,
+        externalTransactionToken: body.externalTransactionToken
+      });
+      const cached = await cacheEntitlement(authed.auth.userId, checkout.subscription);
+      return success({ subscription: serializeState(cached), checkout: {
+        provider: "razorpay", subscriptionId: checkout.subscription.providerSubscriptionId, checkoutUrl: checkout.checkoutUrl
+      } });
+    }
+    if (body.externalTransactionToken) throw AppError.serviceUnavailable("Alternative billing requires the subscription service");
     const plan = getPremiumPlan();
     if (body.planId && body.planId !== plan.planId) {
       throw AppError.badRequest("Selected subscription plan is not available");
@@ -114,6 +127,13 @@ export async function registerSubscriptionRoutes(app: FastifyInstance): Promise<
   app.post("/google/verify", async (request: FastifyRequest) => {
     const authed = await requireAuth(request);
     const body = googleVerifySchema.parse(request.body);
+    if (subscriptionsServiceEnabled()) {
+      const entitlement = await subscriptionRequest<Entitlement>("/subscriptions/confirm/google-play", {
+        ...body, userId: authed.auth.userId, email: authed.auth.user.email, name: authed.auth.user.name
+      });
+      const cached = await cacheEntitlement(authed.auth.userId, entitlement);
+      return success({ subscription: serializeState(cached), usage: await getQuotaOverview(authed.auth.userId) });
+    }
     if (!isAllowedPlayProduct(body.productId)) {
       throw AppError.badRequest("Unknown Google Play product");
     }
@@ -183,6 +203,12 @@ async function latestSyncedSubscription(
   userId: string,
   forceSync = false
 ): Promise<SubscriptionDocument | null> {
+  if (subscriptionsServiceEnabled()) {
+    const entitlement = forceSync
+      ? await subscriptionRequest<Entitlement>("/subscriptions/sync", { userId })
+      : await subscriptionRequest<Entitlement>(`/subscriptions/${encodeURIComponent(userId)}`);
+    return cacheEntitlement(userId, entitlement);
+  }
   const latest = await SubscriptionModel.findOne({ userId }).sort({ updatedAt: -1 });
   if (!latest) {
     return null;

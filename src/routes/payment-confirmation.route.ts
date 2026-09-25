@@ -13,7 +13,7 @@ const confirmationSchema = z.object({
   type: z.literal("payment_confirmation"),
   data: z.object({
     eventId: z.string().trim().min(1).max(240),
-    userId: z.string().trim().min(1).max(160),
+    userId: z.string().regex(/^[a-f\d]{24}$/i),
     provider: z.enum(["google_play", "razorpay"]),
     eventType: z.string().trim().min(1).max(120),
     planId: z.string().trim().min(1).max(160),
@@ -31,14 +31,15 @@ export async function registerPaymentConfirmationRoutes(app: FastifyInstance): P
     requireConfirmationToken(request);
     const body = confirmationSchema.parse(request.body ?? {});
     const { data } = body;
+    if (!data.active) return success({ status: "skipped", reason: "inactive_entitlement" });
 
     const existing = await PaymentConfirmationModel.findOne({ eventId: data.eventId }).lean();
     if (existing?.status === "completed") {
       return success({ status: "already_delivered", eventId: data.eventId });
     }
 
-    await PaymentConfirmationModel.updateOne(
-      { eventId: data.eventId },
+    const claim = await PaymentConfirmationModel.findOneAndUpdate(
+      { eventId: data.eventId, $or: [{ status: "failed" }, { updatedAt: { $lt: new Date(Date.now() - 60000) }, status: "processing" }] },
       {
         $set: {
           userId: data.userId,
@@ -48,7 +49,7 @@ export async function registerPaymentConfirmationRoutes(app: FastifyInstance): P
           lastError: ""
         }
       },
-      { upsert: true }
+      { upsert: true, new: true }
     );
 
     try {
@@ -67,15 +68,18 @@ export async function registerPaymentConfirmationRoutes(app: FastifyInstance): P
         }
       );
 
+      if (delivery.sent === 0 && delivery.failed > delivery.prunedTokens) {
+        throw new Error("Push delivery failed; retry required");
+      }
       await PaymentConfirmationModel.updateOne(
-        { eventId: data.eventId },
+        { eventId: data.eventId, updatedAt: claim.updatedAt },
         { $set: { status: "completed", delivery } }
       );
       return success({ status: "delivered", eventId: data.eventId, delivery });
     } catch (error) {
       const message = error instanceof Error ? error.message : "Payment confirmation delivery failed";
       await PaymentConfirmationModel.updateOne(
-        { eventId: data.eventId },
+        { eventId: data.eventId, updatedAt: claim.updatedAt },
         { $set: { status: "failed", lastError: message } }
       );
       throw AppError.serviceUnavailable("Payment confirmation delivery failed");
