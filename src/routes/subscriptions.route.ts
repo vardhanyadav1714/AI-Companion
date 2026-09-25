@@ -14,6 +14,7 @@ import {
   dateFromUnixSeconds,
   fetchRazorpaySubscription,
   getPremiumPlan,
+  validateRazorpayPlan,
   isPremiumStatus,
   isReusableCheckoutStatus
 } from "../services/razorpay-subscriptions.js";
@@ -79,6 +80,7 @@ export async function registerSubscriptionRoutes(app: FastifyInstance): Promise<
         checkout: null
       });
     }
+    await validateRazorpayPlan();
     if (
       latest &&
       isReusableCheckoutStatus(latest.status) &&

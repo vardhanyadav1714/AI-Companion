@@ -40,7 +40,15 @@ export function getPremiumPlan(): PremiumPlan {
 }
 
 export function isPremiumStatus(status: string): boolean {
-  return status === "authenticated" || status === "active";
+  return status === "active";
+}
+
+export async function validateRazorpayPlan(): Promise<void> {
+  const expected = getPremiumPlan();
+  const remote = await razorpayRequest<{ id: string; period: string; interval: number; item?: { amount: number; currency: string; active?: boolean } }>("GET", `/plans/${encodeURIComponent(expected.planId)}`);
+  if (remote.id !== expected.planId || remote.period !== expected.interval || remote.interval !== 1 || remote.item?.amount !== expected.amount || remote.item?.currency !== expected.currency || remote.item?.active === false) {
+    throw AppError.serviceUnavailable("The payment plan does not match the advertised price. Checkout is unavailable.");
+  }
 }
 
 export function isReusableCheckoutStatus(status: string): boolean {
@@ -99,6 +107,7 @@ async function razorpayRequest<T>(
 
   const response = await fetch(`https://api.razorpay.com/v1${path}`, {
     method,
+    signal: AbortSignal.timeout(15000),
     headers: {
       Authorization: `Basic ${Buffer.from(`${env.RAZORPAY_KEY_ID}:${env.RAZORPAY_KEY_SECRET}`).toString("base64")}`,
       "Content-Type": "application/json"
