@@ -1,0 +1,80 @@
+import { beforeAll, beforeEach, expect, it, vi } from "vitest";
+import type * as quotaModule from "./message-quota.js";
+
+const mocks = vi.hoisted(() => ({ update: vi.fn(), find: vi.fn(), entitlement: vi.fn() }));
+vi.mock("../models/user.model.js", () => ({
+  UserModel: { updateOne: mocks.update, findById: () => ({ select: () => ({ lean: mocks.find }) }) }
+}));
+vi.mock("./subscriptions-client.js", () => ({
+  subscriptionsServiceEnabled: () => true, subscriptionRequest: mocks.entitlement
+}));
+
+let quota: typeof quotaModule;
+let env: typeof import("../config/index.js").env;
+beforeAll(async () => {
+  process.env.JWT_SECRET = "test-secret-that-is-long-enough";
+  process.env.MONGODB_URI = "mongodb://localhost:27017/test";
+  process.env.MONGODB_DATABASE = "test";
+  quota = await import("./message-quota.js");
+  ({ env } = await import("../config/index.js"));
+});
+beforeEach(() => {
+  vi.resetAllMocks();
+  env.MESSAGE_LIMIT_ENABLED = true;
+  mocks.entitlement.mockResolvedValue({ active: false });
+  mocks.find.mockResolvedValue({});
+  mocks.update.mockResolvedValue({ modifiedCount: 1 });
+});
+
+it("treats a legacy missing counter as zero in the quota display", async () => {
+  await expect(quota.getQuotaOverview("user-1")).resolves.toMatchObject({ freeUsed: 0, freeRemaining: 10 });
+});
+
+it("claims with the same null-safe counter in the condition and atomic increment", async () => {
+  mocks.find.mockResolvedValueOnce({}).mockResolvedValueOnce({ freeMessagesUsed: 1 });
+  await expect(quota.consumeMessageQuota("user-1")).resolves.toMatchObject({ freeUsed: 1, freeRemaining: 9 });
+  expect(mocks.update).toHaveBeenCalledWith(
+    { _id: "user-1", $expr: { $lt: [{ $ifNull: ["$freeMessagesUsed", 0] }, 10] } },
+    [{ $set: { freeMessagesUsed: { $add: [{ $ifNull: ["$freeMessagesUsed", 0] }, 1] } } }]
+  );
+});
+
+it("still rejects a claim when the database quota condition is not met", async () => {
+  mocks.update.mockResolvedValue({ modifiedCount: 0 });
+  await expect(quota.consumeMessageQuota("user-1")).rejects.toMatchObject({ code: "MESSAGE_LIMIT_REACHED", statusCode: 402 });
+});
+
+it("does not consume or refund free quota for premium users", async () => {
+  mocks.entitlement.mockResolvedValue({ active: true });
+  const usage = await quota.consumeMessageQuota("user-1");
+  await quota.releaseMessageQuota("user-1", usage);
+  expect(mocks.update).not.toHaveBeenCalled();
+});
+
+it("only decrements a positive counter when refunding a failed free reply", async () => {
+  await quota.releaseMessageQuota("user-1", { premium: false, freeUsed: 1, freeLimit: 10, freeRemaining: 9 });
+  expect(mocks.update).toHaveBeenCalledWith({ _id: "user-1", freeMessagesUsed: { $gt: 0 } }, { $inc: { freeMessagesUsed: -1 } });
+});
+
+it("allows chat without charging quota or checking billing when limits are disabled", async () => {
+  env.MESSAGE_LIMIT_ENABLED = false;
+  mocks.find.mockResolvedValue({ freeMessagesUsed: 10 });
+  const usage = await quota.consumeMessageQuota("user-1");
+  expect(usage).toMatchObject({ premium: false, freeRemaining: null });
+  await quota.releaseMessageQuota("user-1", usage);
+  expect(mocks.update).not.toHaveBeenCalled();
+  expect(mocks.entitlement).not.toHaveBeenCalled();
+});
+
+it("hides the quota countdown for non-premium users when limits are disabled", async () => {
+  env.MESSAGE_LIMIT_ENABLED = false;
+  mocks.find.mockResolvedValue({ freeMessagesUsed: 10 });
+  await expect(quota.getQuotaOverview("user-1")).resolves.toMatchObject({ premium: false, freeUsed: 10, freeRemaining: null });
+});
+
+it("keeps the age restriction even when message limits are disabled", async () => {
+  env.MESSAGE_LIMIT_ENABLED = false;
+  mocks.find.mockResolvedValue({ dateOfBirth: new Date() });
+  await expect(quota.consumeMessageQuota("user-1")).rejects.toMatchObject({ code: "AGE_RESTRICTED" });
+  expect(mocks.update).not.toHaveBeenCalled();
+});

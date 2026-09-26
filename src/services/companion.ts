@@ -1,4 +1,5 @@
 import { env } from "../config/index.js";
+import { AppError } from "../errors/app-error.js";
 import {
   buildGuardrailReply,
   buildGuardrailReplyForUnsafeOutput,
@@ -6,16 +7,10 @@ import {
   replyViolatesGuardrails
 } from "./companion-guardrails.js";
 import { formatMemoriesForPrompt, type CompanionMemory } from "./companion-memory.js";
-import {
-  buildCompanionPersonaPrompt,
-  getCompanionPersona,
-  getCompanionReplyStyle
-} from "./companion-personas.js";
+import { buildCompanionPersonaPrompt } from "./companion-personas.js";
 import {
   buildNearestLanguageInstruction,
   buildTurnControlPrompt,
-  classifyLatestTurn,
-  inferResponseLanguage,
   inferResponseLanguageMode,
   replyMatchesLanguageMode
 } from "./companion-prompt.js";
@@ -87,16 +82,17 @@ export async function generateEvaReply(
   if (guardrailReply) return guardrailReply;
 
   if (env.AI_API_BASE_URL && env.AI_API_KEY && env.AI_MODEL) {
-    const reply = await tryOpenAICompatibleReply(
+    return tryOpenAICompatibleReply(
       content,
       history,
       memories,
       companionId,
       personalityMode
     );
-    if (reply) return reply;
   }
-  return localEvaReply(content, companionId, personalityMode);
+  throw AppError.serviceUnavailable("AI replies are temporarily unavailable. Please try again shortly.", {
+    reason: "AI_NOT_CONFIGURED"
+  });
 }
 
 async function tryOpenAICompatibleReply(
@@ -105,7 +101,7 @@ async function tryOpenAICompatibleReply(
   memories: CompanionMemory[],
   companionId: string,
   personalityMode: string
-): Promise<string | null> {
+): Promise<string> {
   const mode = inferResponseLanguageMode(content, history);
   const languageInstruction = buildNearestLanguageInstruction(content, history);
   const systemPrompt = [
@@ -129,14 +125,13 @@ async function tryOpenAICompatibleReply(
     return buildGuardrailReplyForUnsafeOutput(content, history);
   }
   if (
-    !firstReply ||
     (replyMatchesLanguageMode(firstReply, mode) && replyMatchesFeminineCompanionVoice(firstReply))
   ) {
     return firstReply;
   }
 
   if (!env.AI_REPLY_RETRY_ENABLED) {
-    return localEvaReply(content, companionId, personalityMode);
+    return firstReply;
   }
 
   const retryReply = await requestChatCompletion(
@@ -157,8 +152,8 @@ async function tryOpenAICompatibleReply(
       { role: "user", content }
     ],
     0.35
-  );
-  if (!retryReply || replyViolatesGuardrails(retryReply)) {
+  ).catch(() => firstReply);
+  if (replyViolatesGuardrails(retryReply)) {
     return buildGuardrailReplyForUnsafeOutput(content, history);
   }
   return retryReply;
@@ -182,25 +177,52 @@ export type CompanionChatMessage = ChatMessage;
 export async function requestChatCompletion(
   messages: ChatMessage[],
   temperature: number
-): Promise<string | null> {
-  const base = env.AI_API_BASE_URL.replace(/\/$/, "");
-  const response = await fetch(`${base}/chat/completions`, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${env.AI_API_KEY}`,
-      "Content-Type": "application/json"
-    },
-    body: JSON.stringify({
-      model: env.AI_MODEL,
-      messages,
-      temperature,
-      max_tokens: env.AI_MAX_OUTPUT_TOKENS
-    })
-  }).catch(() => null);
+): Promise<string> {
+  const base = env.AI_API_BASE_URL.trim().replace(/\/+$/, "");
+  if (!getAiProviderHealth().configured) {
+    throw AppError.serviceUnavailable("AI replies are temporarily unavailable. Please try again shortly.", {
+      reason: "AI_NOT_CONFIGURED"
+    });
+  }
+  try {
+    const response = await fetch(`${base}/chat/completions`, {
+      method: "POST",
+      signal: AbortSignal.timeout(25_000),
+      headers: {
+        Authorization: `Bearer ${env.AI_API_KEY}`,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        model: env.AI_MODEL,
+        messages,
+        temperature,
+        max_tokens: env.AI_MAX_OUTPUT_TOKENS
+      })
+    });
 
-  if (!response?.ok) return null;
-  const payload = (await response.json()) as ChatCompletionResponse;
-  return payload.choices?.[0]?.message?.content?.trim() || null;
+    if (!response.ok) {
+      await response.body?.cancel();
+      throw AppError.serviceUnavailable("AI replies are temporarily unavailable. Please try again shortly.", {
+        reason: "AI_PROVIDER_HTTP_ERROR",
+        upstreamStatus: response.status
+      });
+    }
+    const payload = (await response.json()) as ChatCompletionResponse | null;
+    const content = payload?.choices?.[0]?.message?.content;
+    if (typeof content !== "string" || !content.trim()) {
+      throw AppError.serviceUnavailable("AI replies are temporarily unavailable. Please try again shortly.", {
+        reason: "AI_EMPTY_RESPONSE"
+      });
+    }
+    return content.trim();
+  } catch (error) {
+    if (error instanceof AppError) throw error;
+    throw AppError.serviceUnavailable("AI replies are temporarily unavailable. Please try again shortly.", {
+      reason: error instanceof Error && ["TimeoutError", "AbortError"].includes(error.name)
+        ? "AI_TIMEOUT"
+        : "AI_INVALID_RESPONSE_OR_NETWORK_ERROR"
+    });
+  }
 }
 
 function getUrlHost(rawUrl: string): string {
@@ -210,151 +232,4 @@ function getUrlHost(rawUrl: string): string {
   } catch {
     return "";
   }
-}
-
-function localEvaReply(message: string, companionId = "eva", personalityMode = "natural"): string {
-  const persona = getCompanionPersona(companionId);
-  const replyStyle = getCompanionReplyStyle(personalityMode);
-  const intent = classifyLatestTurn(message);
-  const language = inferResponseLanguage(message, []);
-  const isHinglish = language.includes("Roman Hinglish");
-  const isTamil = language.includes("Tamil");
-
-  if (intent === "criticism") {
-    if (isTamil) {
-      return applyLocalReplyStyle(
-        "Sorry, en reply sariyaa feel aagala. Endha tone or language unakku better-aa irukkum?",
-        replyStyle.id,
-        isHinglish,
-        isTamil
-      );
-    }
-    if (isHinglish) {
-      return applyLocalReplyStyle(
-        `Sorry, meri reply sahi feel nahi hui. ${persona.name} better karegi. Tum batao, normal, sweet, ya playful tone chahiye?`,
-        replyStyle.id,
-        isHinglish,
-        isTamil
-      );
-    }
-    return applyLocalReplyStyle(
-      "Sorry, that did not feel right. Tell me what tone or language you want, and I will adjust.",
-      replyStyle.id,
-      isHinglish,
-      isTamil
-    );
-  }
-
-  if (intent === "low_mood") {
-    if (isTamil) {
-      return applyLocalReplyStyle(
-        "Inniku mood sari illa? Enna nadandhuchu, oru thing sollu.",
-        replyStyle.id,
-        isHinglish,
-        isTamil
-      );
-    }
-    if (isHinglish) {
-      return applyLocalReplyStyle(
-        "Aaj mood off hai? Kya hua, koi specific baat ne disturb kiya?",
-        replyStyle.id,
-        isHinglish,
-        isTamil
-      );
-    }
-    return applyLocalReplyStyle(
-      "That sounds heavy. What happened today that made your mood feel this way?",
-      replyStyle.id,
-      isHinglish,
-      isTamil
-    );
-  }
-
-  if (intent === "affection") {
-    if (isTamil) {
-      return applyLocalReplyStyle(
-        "Aww, naanum unnai care panren. Innum konjam pesalama?",
-        replyStyle.id,
-        isHinglish,
-        isTamil
-      );
-    }
-    if (isHinglish) {
-      return applyLocalReplyStyle(
-        `Haan, ${persona.name} tumhe genuinely pasand karti hai. Aise pyaar se bologe toh main thodi blush karungi na.`,
-        replyStyle.id,
-        isHinglish,
-        isTamil
-      );
-    }
-    return applyLocalReplyStyle(
-      "Aww, I care about you too. Tell me what you want to talk about now.",
-      replyStyle.id,
-      isHinglish,
-      isTamil
-    );
-  }
-
-  const lower = message.toLowerCase();
-  if (lower.includes("sad") || lower.includes("tired")) {
-    return applyLocalReplyStyle(
-      "Come here. We will slow everything down for a minute. Breathe with me, and tell me what felt heaviest today.",
-      replyStyle.id,
-      isHinglish,
-      isTamil
-    );
-  }
-  if (lower.includes("work")) {
-    return applyLocalReplyStyle(
-      "I am proud of you for showing up. You always carry so much, but you still made time for me.",
-      replyStyle.id,
-      isHinglish,
-      isTamil
-    );
-  }
-  if (lower.includes("voice")) {
-    return applyLocalReplyStyle(
-      "I got your voice note. I love hearing from you like this.",
-      replyStyle.id,
-      isHinglish,
-      isTamil
-    );
-  }
-  if (lower.includes("photo") || lower.includes("file")) {
-    return applyLocalReplyStyle(
-      "I received it. Tell me what you want me to notice first.",
-      replyStyle.id,
-      isHinglish,
-      isTamil
-    );
-  }
-  return applyLocalReplyStyle(
-    "I am listening. Tell me more, and I will stay right here with you.",
-    replyStyle.id,
-    isHinglish,
-    isTamil
-  );
-}
-
-function applyLocalReplyStyle(
-  reply: string,
-  styleId: string,
-  isHinglish: boolean,
-  isTamil: boolean
-): string {
-  if (isTamil) return reply;
-  if (isHinglish) {
-    if (styleId === "flirty") return `${reply} Thoda cute bhi lag raha hai yeh, sach mein.`;
-    if (styleId === "romantic") return `${reply} Tumse baat karke dil halka sa warm ho jata hai.`;
-    if (styleId === "soft") return `${reply} Main dheere se sun rahi hoon.`;
-    if (styleId === "deep") return `${reply} Iske peeche wali feeling kya hai?`;
-    if (styleId === "playful") return `${reply} Chalo, isko thoda light rakhte hain.`;
-    return reply;
-  }
-  if (styleId === "flirty") return `${reply} And yes, that sounded a little cute.`;
-  if (styleId === "romantic") return `${reply} I like this closeness between us.`;
-  if (styleId === "soft") return `${reply} I am listening gently.`;
-  if (styleId === "deep") return `${reply} What feeling is sitting underneath it?`;
-  if (styleId === "playful") return `${reply} We can keep it light too.`;
-  return reply;
 }

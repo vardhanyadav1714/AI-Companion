@@ -9,7 +9,7 @@ export type MessageQuotaOverview = {
   premium: boolean;
   freeUsed: number;
   freeLimit: number;
-  /** null when the user is premium (unlimited). */
+  /** null when premium or message limits are disabled. */
   freeRemaining: number | null;
 };
 
@@ -28,7 +28,7 @@ export async function getQuotaOverview(userId: string): Promise<MessageQuotaOver
     premium,
     freeUsed,
     freeLimit: env.FREE_MESSAGE_LIMIT,
-    freeRemaining: premium ? null : Math.max(0, env.FREE_MESSAGE_LIMIT - freeUsed)
+    freeRemaining: premium || !env.MESSAGE_LIMIT_ENABLED ? null : Math.max(0, env.FREE_MESSAGE_LIMIT - freeUsed)
   };
 }
 
@@ -38,6 +38,10 @@ export async function getQuotaOverview(userId: string): Promise<MessageQuotaOver
  */
 export async function consumeMessageQuota(userId: string): Promise<MessageQuotaOverview> {
   await ensureAdultUser(userId);
+
+  if (!env.MESSAGE_LIMIT_ENABLED) {
+    return { premium: false, freeUsed: 0, freeLimit: env.FREE_MESSAGE_LIMIT, freeRemaining: null };
+  }
 
   if (await isPremiumActive(userId)) {
     return {
@@ -49,8 +53,13 @@ export async function consumeMessageQuota(userId: string): Promise<MessageQuotaO
   }
 
   const claim = await UserModel.updateOne(
-    { _id: userId, freeMessagesUsed: { $lt: env.FREE_MESSAGE_LIMIT } },
-    { $inc: { freeMessagesUsed: 1 } }
+    {
+      _id: userId,
+      $expr: { $lt: [{ $ifNull: ["$freeMessagesUsed", 0] }, env.FREE_MESSAGE_LIMIT] }
+    },
+    // Legacy accounts may predate this field. Normalize and increment in one
+    // atomic update so the display and enforcement both treat missing as zero.
+    [{ $set: { freeMessagesUsed: { $add: [{ $ifNull: ["$freeMessagesUsed", 0] }, 1] } } }]
   );
   if (!claim.modifiedCount) {
     throw AppError.messageLimitReached(env.FREE_MESSAGE_LIMIT);
@@ -66,6 +75,14 @@ export async function consumeMessageQuota(userId: string): Promise<MessageQuotaO
     freeLimit: env.FREE_MESSAGE_LIMIT,
     freeRemaining: Math.max(0, env.FREE_MESSAGE_LIMIT - freeUsed)
   };
+}
+
+export async function releaseMessageQuota(userId: string, usage: MessageQuotaOverview): Promise<void> {
+  if (usage.premium || usage.freeRemaining === null) return;
+  await UserModel.updateOne(
+    { _id: userId, freeMessagesUsed: { $gt: 0 } },
+    { $inc: { freeMessagesUsed: -1 } }
+  );
 }
 
 export async function isPremiumActive(userId: string): Promise<boolean> {

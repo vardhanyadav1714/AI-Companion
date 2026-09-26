@@ -11,7 +11,7 @@ import { contentViolatesGuardrails } from "../services/companion-guardrails.js";
 import { generateEvaReply } from "../services/companion.js";
 import { getCompanionPersona, getCompanionReplyStyle } from "../services/companion-personas.js";
 import { getRelevantMemories, rememberConversationTurn } from "../services/companion-memory.js";
-import { consumeMessageQuota } from "../services/message-quota.js";
+import { consumeMessageQuota, releaseMessageQuota } from "../services/message-quota.js";
 import { synthesizeWithSarvam, transcribeWithSarvam } from "../services/sarvam.js";
 import { success } from "../utils/api-response.js";
 
@@ -69,6 +69,21 @@ export async function registerVoiceRoutes(app: FastifyInstance): Promise<void> {
         ).catch(() => [])
       : [];
 
+    let reply: string;
+    try {
+      reply = await generateEvaReply(
+        transcription.transcript,
+        history,
+        memories,
+        companionId,
+        replyStyle.id
+      );
+    } catch (error) {
+      await releaseMessageQuota(authed.auth.userId, usage).catch((refundError: unknown) => {
+        request.log.error({ err: refundError }, "Failed to restore message quota after AI failure");
+      });
+      throw error;
+    }
     const userMessage = await MessageModel.create({
       userId: authed.auth.userId,
       conversationId,
@@ -83,13 +98,6 @@ export async function registerVoiceRoutes(app: FastifyInstance): Promise<void> {
         sarvamRequestId: transcription.requestId
       }
     });
-    const reply = await generateEvaReply(
-      transcription.transcript,
-      history,
-      memories,
-      companionId,
-      replyStyle.id
-    );
     const speech = await synthesizeWithSarvam(reply);
     const assistantMessage = await MessageModel.create({
       userId: authed.auth.userId,

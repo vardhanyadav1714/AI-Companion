@@ -11,7 +11,7 @@ import { contentViolatesGuardrails } from "../services/companion-guardrails.js";
 import { generateEvaReply } from "../services/companion.js";
 import { getCompanionPersona, getCompanionReplyStyle } from "../services/companion-personas.js";
 import { getRelevantMemories, rememberConversationTurn } from "../services/companion-memory.js";
-import { consumeMessageQuota } from "../services/message-quota.js";
+import { consumeMessageQuota, releaseMessageQuota } from "../services/message-quota.js";
 import { success } from "../utils/api-response.js";
 
 type ConversationLike = {
@@ -132,6 +132,21 @@ export async function registerConversationRoutes(app: FastifyInstance): Promise<
         ).catch(() => [])
       : [];
 
+    let reply: string;
+    try {
+      reply = await generateEvaReply(
+        body.content,
+        history,
+        memories,
+        companionId,
+        replyStyle.id
+      );
+    } catch (error) {
+      await releaseMessageQuota(authed.auth.userId, usage).catch((refundError: unknown) => {
+        request.log.error({ err: refundError }, "Failed to restore message quota after AI failure");
+      });
+      throw error;
+    }
     const userMessage = await MessageModel.create({
       userId: authed.auth.userId,
       conversationId,
@@ -142,13 +157,6 @@ export async function registerConversationRoutes(app: FastifyInstance): Promise<
         replyStyle: serializeReplyStyle(replyStyle)
       }
     });
-    const reply = await generateEvaReply(
-      body.content,
-      history,
-      memories,
-      companionId,
-      replyStyle.id
-    );
     const assistantMessage = await MessageModel.create({
       userId: authed.auth.userId,
       conversationId,
