@@ -44,15 +44,30 @@ export async function registerAccountDeletionRoutes(app: FastifyInstance): Promi
   app.post("/api/v1/account-deletion/email/start", async (request) => {
     const body = emailStartSchema.parse(request.body);
     const email = body.email.trim().toLowerCase();
+
+    // Same per-email cooldown as sign-in so deletion codes cannot be minted
+    // in a burst to amortize the attempt cap.
+    const latestCode = await EmailCodeModel.findOne({ email })
+      .sort({ createdAt: -1 })
+      .lean<{ createdAt: Date } | null>();
+    if (latestCode && Date.now() - latestCode.createdAt.getTime() < 45_000) {
+      throw new AppError(
+        "Please wait a moment before requesting another code",
+        "RATE_LIMITED",
+        429
+      );
+    }
+
     const user = await findExistingUserByEmail(email);
     if (!user) {
       throw AppError.notFound("No Eva account exists for this email");
     }
 
     const isPlayStoreTestLogin = isPlayStoreTestEmail(email);
-    const code = isPlayStoreTestLogin
-      ? env.PLAY_STORE_TEST_OTP
-      : randomInt(100_000, 1_000_000).toString();
+    const code =
+      isPlayStoreTestLogin && env.PLAY_STORE_TEST_OTP
+        ? env.PLAY_STORE_TEST_OTP
+        : randomInt(100_000, 1_000_000).toString();
 
     await EmailCodeModel.updateMany(deletionCodeFilter(email), {
       $set: { consumedAt: new Date() }
@@ -570,8 +585,11 @@ function hashSecret(scope: string, value: string): string {
 }
 
 function isPlayStoreTestEmail(email: string): boolean {
-  return (
+  const testEmail = env.PLAY_STORE_TEST_EMAIL?.trim().toLowerCase();
+  return Boolean(
     env.PLAY_STORE_TEST_LOGIN_ENABLED &&
-    email === env.PLAY_STORE_TEST_EMAIL.trim().toLowerCase()
+      testEmail &&
+      env.PLAY_STORE_TEST_OTP &&
+      email === testEmail
   );
 }

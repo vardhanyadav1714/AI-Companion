@@ -132,6 +132,7 @@ export async function syncProfileMemory(userId: string): Promise<void> {
   if (!env.MEMORY_ENABLED || !isMemoryServiceConfigured()) return;
   const profile = await UserProfileModel.findOne({ userId }).lean();
   if (!profile || profile.memorySyncedAt) return;
+  if ((profile.memoryNextAttemptAt?.getTime() ?? 0) > Date.now()) return;
   const text = profileMemoryText(profile);
   if (!text) return;
   const result = await requestMemoryService<{ success?: boolean }>("POST", "/memories/add", {
@@ -140,8 +141,22 @@ export async function syncProfileMemory(userId: string): Promise<void> {
   });
   if (result?.success) await UserProfileModel.updateOne(
     { _id: profile._id, updatedAt: profile.updatedAt },
-    { $set: { memorySyncedAt: new Date() } }
+    { $set: { memorySyncedAt: new Date(), memorySyncAttempts: 0 }, $unset: { memoryNextAttemptAt: 1 } }
   );
+  else await UserProfileModel.updateOne(
+    { _id: profile._id },
+    {
+      $inc: { memorySyncAttempts: 1 },
+      $set: { memoryNextAttemptAt: new Date(Date.now() + memorySyncBackoffMs(profile.memorySyncAttempts ?? 0)) }
+    }
+  );
+}
+
+// Failed syncs back off exponentially (1m, 2m, 4m... capped at a day) so a
+// persistently failing batch cannot block the queue behind it every minute.
+const MEMORY_SYNC_MAX_BACKOFF_MS = 24 * 60 * 60 * 1000;
+function memorySyncBackoffMs(previousAttempts: number): number {
+  return Math.min(60_000 * 2 ** previousAttempts, MEMORY_SYNC_MAX_BACKOFF_MS);
 }
 
 export async function rememberConversationTurn(input: {
@@ -192,8 +207,10 @@ export async function rememberConversationTurn(input: {
 
 export async function syncPendingChatMemories(userId?: string): Promise<void> {
   if (!env.MEMORY_ENABLED || !isMemoryServiceConfigured()) return;
+  const now = new Date();
   const pending = await MemoryModel.find({
     companionId: SHARED_MEMORY_AGENT_ID, memorySyncedAt: { $exists: false },
+    $or: [{ memoryNextAttemptAt: { $exists: false } }, { memoryNextAttemptAt: { $lte: now } }],
     ...(userId ? { userId: toObjectId(userId) } : {})
   }).sort({ updatedAt: 1 }).limit(20).lean();
   for (const memory of pending) {
@@ -204,7 +221,14 @@ export async function syncPendingChatMemories(userId?: string): Promise<void> {
     });
     if (result?.success) await MemoryModel.updateOne(
       { _id: memory._id, updatedAt: memory.updatedAt },
-      { $set: { memorySyncedAt: new Date() } }
+      { $set: { memorySyncedAt: new Date(), memorySyncAttempts: 0 }, $unset: { memoryNextAttemptAt: 1 } }
+    );
+    else await MemoryModel.updateOne(
+      { _id: memory._id },
+      {
+        $inc: { memorySyncAttempts: 1 },
+        $set: { memoryNextAttemptAt: new Date(Date.now() + memorySyncBackoffMs(memory.memorySyncAttempts ?? 0)) }
+      }
     );
   }
 }
@@ -513,7 +537,7 @@ function externalMemoryToCompanionMemory(item: ExternalMemoryItem): CompanionMem
   };
 }
 
-function isMemoryServiceConfigured(): boolean {
+export function isMemoryServiceConfigured(): boolean {
   return (
     env.MEMORY_SERVICE_ENABLED &&
     Boolean(env.MEMORY_SERVICE_URL.trim()) &&

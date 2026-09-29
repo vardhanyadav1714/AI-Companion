@@ -66,7 +66,8 @@ export async function exchangeGoogleOAuthCode(
       code,
       grant_type: "authorization_code",
       redirect_uri: googleCallbackUrl(request)
-    })
+    }),
+    signal: AbortSignal.timeout(10_000)
   });
   const payload = (await response.json()) as GoogleTokenResponse;
   if (!response.ok || !payload.id_token) {
@@ -79,7 +80,7 @@ export async function verifyGoogleIdToken(idToken: string): Promise<GoogleProfil
   ensureGoogleClientConfigured();
   const url = new URL("https://oauth2.googleapis.com/tokeninfo");
   url.searchParams.set("id_token", idToken);
-  const response = await fetch(url);
+  const response = await fetch(url, { signal: AbortSignal.timeout(10_000) });
   if (!response.ok) {
     throw AppError.badRequest("Google ID token could not be verified");
   }

@@ -70,6 +70,7 @@ export async function registerVoiceRoutes(app: FastifyInstance): Promise<void> {
       : [];
 
     let reply: string;
+    let speech: Awaited<ReturnType<typeof synthesizeWithSarvam>>;
     try {
       reply = await generateEvaReply(
         transcription.transcript,
@@ -78,6 +79,7 @@ export async function registerVoiceRoutes(app: FastifyInstance): Promise<void> {
         companionId,
         replyStyle.id
       );
+      speech = await synthesizeWithSarvam(reply);
     } catch (error) {
       await releaseMessageQuota(authed.auth.userId, usage).catch((refundError: unknown) => {
         request.log.error({ err: refundError }, "Failed to restore message quota after AI failure");
@@ -98,7 +100,6 @@ export async function registerVoiceRoutes(app: FastifyInstance): Promise<void> {
         sarvamRequestId: transcription.requestId
       }
     });
-    const speech = await synthesizeWithSarvam(reply);
     const assistantMessage = await MessageModel.create({
       userId: authed.auth.userId,
       conversationId,

@@ -45,13 +45,10 @@ const envSchema = z.object({
     .optional()
     .default("false")
     .transform((value) => value.toLowerCase() === "true"),
-  PLAY_STORE_TEST_EMAIL: z.preprocess(
-    blankAsUndefined,
-    z.string().email().default("vardhanyadav01001@gmail.com")
-  ),
+  PLAY_STORE_TEST_EMAIL: z.preprocess(blankAsUndefined, z.string().email().optional()),
   PLAY_STORE_TEST_OTP: z.preprocess(
     blankAsUndefined,
-    z.string().trim().min(4).max(12).default("123456")
+    z.string().trim().min(4).max(12).optional()
   ),
 
   RAZORPAY_KEY_ID: z.string().optional().default(""),

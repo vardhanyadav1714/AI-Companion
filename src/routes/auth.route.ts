@@ -56,10 +56,25 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
   app.post("/email/start", async (request) => {
     const body = emailStartSchema.parse(request.body);
     const email = body.email.trim().toLowerCase();
+
+    // Per-email cooldown so codes cannot be minted in a burst to amortize
+    // the per-code attempt cap into a brute-force window.
+    const latestCode = await EmailCodeModel.findOne({ email })
+      .sort({ createdAt: -1 })
+      .lean<{ createdAt: Date } | null>();
+    if (latestCode && Date.now() - latestCode.createdAt.getTime() < OTP_REQUEST_COOLDOWN_MS) {
+      throw new AppError(
+        "Please wait a moment before requesting another code",
+        "RATE_LIMITED",
+        429
+      );
+    }
+
     const isPlayStoreTestLogin = isPlayStoreTestEmail(email);
-    const code = isPlayStoreTestLogin
-      ? env.PLAY_STORE_TEST_OTP
-      : randomInt(100_000, 1_000_000).toString();
+    const code =
+      isPlayStoreTestLogin && env.PLAY_STORE_TEST_OTP
+        ? env.PLAY_STORE_TEST_OTP
+        : randomInt(100_000, 1_000_000).toString();
 
     await EmailCodeModel.updateMany(signInCodeFilter(email), { $set: { consumedAt: new Date() } });
     await EmailCodeModel.create({
@@ -218,11 +233,16 @@ function hashSecret(scope: string, value: string): string {
 }
 
 function isPlayStoreTestEmail(email: string): boolean {
-  return (
+  const testEmail = env.PLAY_STORE_TEST_EMAIL?.trim().toLowerCase();
+  return Boolean(
     env.PLAY_STORE_TEST_LOGIN_ENABLED &&
-    email === env.PLAY_STORE_TEST_EMAIL.trim().toLowerCase()
+      testEmail &&
+      env.PLAY_STORE_TEST_OTP &&
+      email === testEmail
   );
 }
+
+const OTP_REQUEST_COOLDOWN_MS = 45_000;
 
 function redirectMobileError(reply: FastifyReply, message: string): FastifyReply {
   const redirectUrl = new URL("ai-companion://auth/google");

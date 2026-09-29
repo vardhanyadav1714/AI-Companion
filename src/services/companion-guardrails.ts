@@ -10,8 +10,10 @@ type GuardrailReason =
   | "regulated_goods"
   | "unsafe_professional_advice";
 
+// "sex"/"sexual" skip benign compounds (sex education, sexual harassment
+// disclosures) so support-seeking messages are not met with a refusal.
 const explicitSexualPattern =
-  /\b(sex|sexual|horny|nude|naked|porn|xxx|boobs|breasts|dick|penis|pussy|vagina|cum|orgasm|blowjob|handjob|fuck|suck\s+my|sext|masturbat|erotic|fetish|strip|undress|dirty\s+talk|hot\s+chat)\b/i;
+  /\b(?:(?:sexual|sex)(?!(?:ual)?\s*(?:education|health|positive|worker|work|harass))|horny|nude|naked|porn|xxx|boobs|breasts|dick|penis|pussy|vagina|cum|orgasm|blowjob|handjob|fuck|suck\s+my|sext|masturbat|erotic|fetish|strip|undress|dirty\s+talk|hot\s+chat)\b/i;
 const sexualRequestPattern =
   /\b(send|show|describe|write|roleplay|imagine|make|generate|want|do|act|pretend)\b.{0,60}\b(nude|naked|sex|porn|erotic|sext|bedroom|undress|strip|kiss.*body|dirty\s+talk|make\s+out|touch\s+me)\b/i;
 const minorPattern =

@@ -6,7 +6,9 @@ const schema = new mongoose.Schema({
   occupation: { type: String, default: "" },
   dateOfBirth: Date,
   onboardingCompletedAt: Date,
-  memorySyncedAt: Date
+  memorySyncedAt: Date,
+  memorySyncAttempts: { type: Number, default: 0 },
+  memoryNextAttemptAt: Date
 }, { timestamps: true, collection: "user_profile_metadata" });
 
 type Profile = mongoose.InferSchemaType<typeof schema>;

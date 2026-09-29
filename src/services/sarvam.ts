@@ -24,6 +24,10 @@ type SarvamTtsResponse = {
   audios?: string[];
 };
 
+// Voice calls block the request on STT + LLM + TTS; a hung Sarvam endpoint
+// must fail the request instead of stalling the client indefinitely.
+const SARVAM_TIMEOUT_MS = 30_000;
+
 export function getSarvamHealth() {
   return {
     configured: Boolean(env.SARVAM_API_KEY.trim()),
@@ -63,7 +67,8 @@ export async function transcribeWithSarvam(
     headers: {
       "api-subscription-key": env.SARVAM_API_KEY
     },
-    body: form
+    body: form,
+    signal: AbortSignal.timeout(SARVAM_TIMEOUT_MS)
   });
 
   if (!response.ok) {
@@ -100,7 +105,8 @@ export async function synthesizeWithSarvam(text: string): Promise<SarvamSpeech> 
       speech_sample_rate: env.SARVAM_TTS_SAMPLE_RATE,
       output_audio_codec: env.SARVAM_TTS_CODEC,
       pace: env.SARVAM_TTS_PACE
-    })
+    }),
+    signal: AbortSignal.timeout(SARVAM_TIMEOUT_MS)
   });
 
   if (!response.ok) {

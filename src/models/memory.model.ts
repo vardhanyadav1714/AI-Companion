@@ -52,6 +52,8 @@ const memorySchema = new Schema(
       select: false
     },
     memorySyncedAt: { type: Date },
+    memorySyncAttempts: { type: Number, default: 0 },
+    memoryNextAttemptAt: { type: Date },
     metadata: {
       type: Schema.Types.Mixed,
       default: {}
@@ -84,6 +86,8 @@ export type MemoryDocument = {
   importance: number;
   embedding?: number[];
   memorySyncedAt?: Date;
+  memorySyncAttempts?: number;
+  memoryNextAttemptAt?: Date;
   metadata?: unknown;
   createdAt: Date;
   updatedAt: Date;

@@ -109,9 +109,16 @@ export async function runProactiveMessageScan(logger: FastifyBaseLogger): Promis
   if (summary.candidates === 0) return summary;
 
   const now = new Date();
-  const userIds = candidateIds
-    .map(String)
-    .slice(0, env.PROACTIVE_MAX_PER_RUN);
+  // Rotate the scan window by day so every user eventually gets a turn
+  // instead of the same first N device-token owners being scanned forever.
+  const allUserIds = candidateIds.map(String);
+  const rotation = allUserIds.length > env.PROACTIVE_MAX_PER_RUN
+    ? Math.floor(now.getTime() / DAY_MS) % allUserIds.length
+    : 0;
+  const userIds = [
+    ...allUserIds.slice(rotation),
+    ...allUserIds.slice(0, rotation)
+  ].slice(0, env.PROACTIVE_MAX_PER_RUN);
 
   for (const userId of userIds) {
     try {
@@ -240,6 +247,14 @@ async function sendProactiveMessageToUser(
 
     return push.sent > 0 ? "sent" : "failed";
   } catch (error) {
+    // Release the claimed daily slot so one transient LLM error does not
+    // cost the user their check-in for the next PROACTIVE_DAILY_LIMIT_HOURS.
+    await UserModel.updateOne(
+      { _id: userId, lastProactiveAt: now },
+      user.lastProactiveAt
+        ? { $set: { lastProactiveAt: user.lastProactiveAt } }
+        : { $unset: { lastProactiveAt: 1 } }
+    ).catch(() => undefined);
     logger.error(
       { err: error, userId, conversationId: conversation._id.toString() },
       "Proactive message generation failed after daily slot was claimed"

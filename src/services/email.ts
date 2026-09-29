@@ -30,6 +30,7 @@ export async function sendEmailCode(
       Authorization: `Bearer ${env.RESEND_API_KEY}`,
       "Content-Type": "application/json"
     },
+    signal: AbortSignal.timeout(15_000),
     body: JSON.stringify({
       from: env.RESEND_FROM_EMAIL,
       to: email,

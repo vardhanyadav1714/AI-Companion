@@ -92,7 +92,8 @@ export async function createEmbedding(input: string): Promise<number[] | null> {
     body: JSON.stringify({
       model,
       input
-    })
+    }),
+    signal: AbortSignal.timeout(10_000)
   }).catch(() => null);
 
   if (!response?.ok) {
