@@ -6,6 +6,8 @@ import { z } from "zod";
 import { env } from "../config/index.js";
 import { AppError } from "../errors/app-error.js";
 import { PaymentConfirmationModel } from "../models/payment-confirmation.model.js";
+import { UserModel } from "../models/user.model.js";
+import { sendPaymentSuccessEmail } from "../services/email.js";
 import { sendPushToUser } from "../services/notifications.js";
 import { success } from "../utils/api-response.js";
 
@@ -71,11 +73,35 @@ export async function registerPaymentConfirmationRoutes(app: FastifyInstance): P
       if (delivery.sent === 0 && delivery.failed > delivery.prunedTokens) {
         throw new Error("Push delivery failed; retry required");
       }
+
+      // Email receipt is best-effort: the push is the guaranteed channel, and
+      // a failed email is recorded instead of retrying the whole confirmation
+      // (which would duplicate the push).
+      let emailStatus = "skipped";
+      const user = await UserModel.findById(data.userId)
+        .lean<{ email?: string; name?: string } | null>();
+      if (user?.email) {
+        try {
+          await sendPaymentSuccessEmail(user.email, {
+            name: user.name || "there",
+            planId: data.planId,
+            provider: data.provider,
+            amount: data.amount,
+            currency: data.currency,
+            currentEnd: data.currentEnd
+          });
+          emailStatus = "sent";
+        } catch (emailError) {
+          request.log.warn({ err: emailError }, "Payment confirmation email failed");
+          emailStatus = "failed";
+        }
+      }
+
       await PaymentConfirmationModel.updateOne(
         { eventId: data.eventId, updatedAt: claim.updatedAt },
-        { $set: { status: "completed", delivery } }
+        { $set: { status: "completed", delivery, emailStatus } }
       );
-      return success({ status: "delivered", eventId: data.eventId, delivery });
+      return success({ status: "delivered", eventId: data.eventId, delivery, emailStatus });
     } catch (error) {
       const message = error instanceof Error ? error.message : "Payment confirmation delivery failed";
       await PaymentConfirmationModel.updateOne(
@@ -84,6 +110,51 @@ export async function registerPaymentConfirmationRoutes(app: FastifyInstance): P
       );
       throw AppError.serviceUnavailable("Payment confirmation delivery failed");
     }
+  });
+
+  app.get("/internal/payments/report", async (request: FastifyRequest) => {
+    requireConfirmationToken(request);
+    const query = z
+      .object({ days: z.coerce.number().int().min(1).max(365).default(30) })
+      .parse(request.query ?? {});
+    const since = new Date(Date.now() - query.days * 24 * 60 * 60 * 1000);
+
+    const totalsAggregate = await PaymentConfirmationModel.aggregate([
+      { $match: { status: "completed", createdAt: { $gte: since } } },
+      {
+        $group: {
+          _id: null,
+          confirmed: { $sum: 1 },
+          revenue: { $sum: "$payload.amount" }
+        }
+      }
+    ]);
+    const byProviderPlan = await PaymentConfirmationModel.aggregate([
+      { $match: { status: "completed", createdAt: { $gte: since } } },
+      {
+        $group: {
+          _id: { provider: "$payload.provider", planId: "$payload.planId", currency: "$payload.currency" },
+          confirmed: { $sum: 1 },
+          revenue: { $sum: "$payload.amount" }
+        }
+      },
+      { $sort: { revenue: -1 } }
+    ]);
+    const recent = await PaymentConfirmationModel.find({ status: "completed" })
+      .sort({ updatedAt: -1 })
+      .limit(50)
+      .select("eventId userId provider emailStatus payload updatedAt")
+      .lean();
+
+    return success({
+      windowDays: query.days,
+      totals: {
+        confirmed: totalsAggregate[0]?.confirmed ?? 0,
+        revenue: totalsAggregate[0]?.revenue ?? 0
+      },
+      byProviderPlan,
+      recent
+    });
   });
 }
 
