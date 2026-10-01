@@ -71,6 +71,20 @@ const envSchema = z.object({
   SARVAM_TTS_CODEC: z.string().optional().default("wav"),
   SARVAM_TTS_PACE: z.coerce.number().min(0.5).max(2).default(1),
 
+  STT_PROVIDER: z.enum(["sarvam", "groq"]).default("sarvam"),
+  GROQ_API_KEY: z.string().optional().default(""),
+  GROQ_STT_MODEL: z.string().optional().default("whisper-large-v3-turbo"),
+  TTS_PROVIDER: z.enum(["sarvam", "openai"]).default("sarvam"),
+  OPENAI_TTS_API_KEY: z.string().optional().default(""),
+  OPENAI_TTS_MODEL: z.string().optional().default("gpt-4o-mini-tts"),
+  OPENAI_TTS_VOICE: z.string().optional().default("coral"),
+  OPENAI_TTS_INSTRUCTIONS: z
+    .string()
+    .optional()
+    .default(
+      "Voice: warm, affectionate, playful young woman. Speak with natural emotion and gentle energy."
+    ),
+
   AI_PROVIDER: z.string().default("openai-compatible"),
   AI_API_BASE_URL: z.string().optional().default(""),
   AI_API_KEY: z.string().optional().default(""),

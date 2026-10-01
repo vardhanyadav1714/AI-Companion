@@ -12,7 +12,7 @@ import { generateEvaReply } from "../services/companion.js";
 import { getCompanionPersona, getCompanionReplyStyle } from "../services/companion-personas.js";
 import { getRelevantMemories, rememberConversationTurn } from "../services/companion-memory.js";
 import { consumeMessageQuota, releaseMessageQuota } from "../services/message-quota.js";
-import { synthesizeWithSarvam, transcribeWithSarvam } from "../services/sarvam.js";
+import { synthesizeCompanionSpeech, transcribeUserAudio } from "../services/speech.js";
 import { success } from "../utils/api-response.js";
 
 type MessageLike = {
@@ -42,7 +42,7 @@ export async function registerVoiceRoutes(app: FastifyInstance): Promise<void> {
     const authed = await requireAuth(request);
     const body = voiceChatSchema.parse(request.body);
     const replyStyle = getCompanionReplyStyle(body.personalityMode);
-    const transcription = await transcribeWithSarvam(body.audioBase64, body.mimeType);
+    const transcription = await transcribeUserAudio(body.audioBase64, body.mimeType);
     const conversationId = body.conversationId
       ? await ensureConversation(authed.auth.userId, body.conversationId, body.companionId)
       : await createConversation(authed.auth.userId, body.companionId, replyStyle.id);
@@ -70,7 +70,7 @@ export async function registerVoiceRoutes(app: FastifyInstance): Promise<void> {
       : [];
 
     let reply: string;
-    let speech: Awaited<ReturnType<typeof synthesizeWithSarvam>>;
+    let speech: Awaited<ReturnType<typeof synthesizeCompanionSpeech>>;
     try {
       reply = await generateEvaReply(
         transcription.transcript,
@@ -79,7 +79,7 @@ export async function registerVoiceRoutes(app: FastifyInstance): Promise<void> {
         companionId,
         replyStyle.id
       );
-      speech = await synthesizeWithSarvam(reply);
+      speech = await synthesizeCompanionSpeech(reply);
     } catch (error) {
       await releaseMessageQuota(authed.auth.userId, usage).catch((refundError: unknown) => {
         request.log.error({ err: refundError }, "Failed to restore message quota after AI failure");
