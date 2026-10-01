@@ -48,7 +48,7 @@ export function inferResponseLanguage(content: string, history: PromptHistoryMes
     case "tamil":
       return "Tamil script. Reply in natural Tamil, not Hindi/Hinglish/English.";
     case "hindi":
-      return "Hindi. If the user wrote in Latin letters, use Roman Hinglish; otherwise use Devanagari.";
+      return "Hindi. If the user wrote in Devanagari script, your reply MUST also be in Devanagari script — never Roman letters. If the user wrote in Latin letters, use Roman Hinglish.";
     case "english":
       return "English.";
     case "match-user":
