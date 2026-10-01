@@ -139,7 +139,8 @@ export async function registerConversationRoutes(app: FastifyInstance): Promise<
         history,
         memories,
         companionId,
-        replyStyle.id
+        replyStyle.id,
+        authed.auth.user?.name
       );
     } catch (error) {
       await releaseMessageQuota(authed.auth.userId, usage).catch((refundError: unknown) => {

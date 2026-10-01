@@ -77,7 +77,8 @@ export async function registerVoiceRoutes(app: FastifyInstance): Promise<void> {
         history,
         memories,
         companionId,
-        replyStyle.id
+        replyStyle.id,
+        authed.auth.user?.name
       );
       speech = await synthesizeCompanionSpeech(reply);
     } catch (error) {

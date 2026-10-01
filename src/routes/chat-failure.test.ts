@@ -10,7 +10,7 @@ const mocks = vi.hoisted(() => ({
   remember: vi.fn(),
   synthesize: vi.fn()
 }));
-vi.mock("../middleware/auth.js", () => ({ requireAuth: async () => ({ auth: { userId: "user-1" } }) }));
+vi.mock("../middleware/auth.js", () => ({ requireAuth: async () => ({ auth: { userId: "user-1", user: { name: "Vardhan" } } }) }));
 vi.mock("../models/conversation.model.js", () => ({
   ConversationModel: { findOne: () => ({ lean: async () => ({ companionId: "eva" }) }) }
 }));

@@ -50,6 +50,42 @@ const baseSystemPrompt = [
   "Do not call the user bhai, bro, or dude. Do not initiate intense pet names too early, but if the user uses a romantic pet name first, you may mirror it lightly."
 ].join("\n");
 
+// ── Script consistency (deterministic, always on) ───────────────────────────
+
+export type UserScript = "devanagari" | "tamil" | "latin";
+
+const DEVANAGARI = /[ऀ-ॿ]/;
+const TAMIL = /[஀-௿]/;
+
+export function detectUserScript(text: string): UserScript {
+  if (DEVANAGARI.test(text)) return "devanagari";
+  if (TAMIL.test(text)) return "tamil";
+  return "latin";
+}
+
+function indicRatio(text: string): number {
+  const chars = [...text].filter(char => /\S/.test(char));
+  if (!chars.length) return 0;
+  const indic = chars.filter(char => DEVANAGARI.test(char) || TAMIL.test(char)).length;
+  return indic / chars.length;
+}
+
+function scriptFixNeeded(userContent: string, reply: string): string | null {
+  const script = detectUserScript(userContent);
+  if (script === "devanagari" && !DEVANAGARI.test(reply)) {
+    return "The user wrote in Devanagari script. Your reply must also be in Devanagari script — Roman Hinglish is not allowed.";
+  }
+  if (script === "tamil" && !TAMIL.test(reply)) {
+    return "The user wrote in Tamil script. Your reply must also be in Tamil script — English or Hindi is not allowed.";
+  }
+  // Latin-script user: a reply that is mostly Indic script has slipped the
+  // language lock (a stray quoted word is fine).
+  if (script === "latin" && indicRatio(reply) > 0.3) {
+    return "The user wrote in Latin letters. Your reply must stay in Latin letters (Roman Hinglish or English) — Devanagari or Tamil script is not allowed.";
+  }
+  return null;
+}
+
 export function getAiProviderHealth(): AiProviderHealth {
   const baseUrl = env.AI_API_BASE_URL.trim();
   const model = env.AI_MODEL.trim();
@@ -78,7 +114,8 @@ export async function generateEvaReply(
   history: ChatMessage[],
   memories: CompanionMemory[] = [],
   companionId = "eva",
-  personalityMode = "natural"
+  personalityMode = "natural",
+  userName?: string
 ): Promise<string> {
   const guardrailReply = buildGuardrailReply(content, history);
   if (guardrailReply) return guardrailReply;
@@ -89,7 +126,8 @@ export async function generateEvaReply(
       history,
       memories,
       companionId,
-      personalityMode
+      personalityMode,
+      userName
     );
   }
   throw AppError.serviceUnavailable("AI replies are temporarily unavailable. Please try again shortly.", {
@@ -102,7 +140,8 @@ async function tryOpenAICompatibleReply(
   history: ChatMessage[],
   memories: CompanionMemory[],
   companionId: string,
-  personalityMode: string
+  personalityMode: string,
+  userName?: string
 ): Promise<string> {
   const mode = inferResponseLanguageMode(content, history);
   const languageInstruction = buildNearestLanguageInstruction(content, history);
@@ -111,7 +150,10 @@ async function tryOpenAICompatibleReply(
     buildSafetySystemPrompt(),
     buildCompanionPersonaPrompt(companionId, personalityMode),
     buildTurnControlPrompt(content, history),
-    formatMemoriesForPrompt(memories)
+    formatMemoriesForPrompt(memories),
+    userName?.trim()
+      ? `The user's real name is "${userName.trim()}". If the user asks your name or their own, use it naturally and warmly.`
+      : ""
   ]
     .filter(Boolean)
     .join("\n\n");
@@ -126,6 +168,39 @@ async function tryOpenAICompatibleReply(
   if (firstReply && replyViolatesGuardrails(firstReply)) {
     return buildGuardrailReplyForUnsafeOutput(content, history);
   }
+
+  // Script direction is a hard rule, always enforced: Devanagari in ->
+  // Devanagari out, Tamil in -> Tamil out, Latin in -> Latin out. One strict
+  // retry fixes violations without depending on AI_REPLY_RETRY_ENABLED.
+  const scriptFix = scriptFixNeeded(content, firstReply);
+  if (scriptFix) {
+    const fixedReply = await requestChatCompletion(
+      [
+        { role: "system", content: systemPrompt },
+        ...history.slice(-env.AI_HISTORY_MESSAGES),
+        {
+          role: "system",
+          content: [
+            "STRICT SCRIPT FIX:",
+            scriptFix,
+            languageInstruction,
+            "Return only the corrected chat reply in the required script."
+          ].join("\n")
+        },
+        { role: "user", content }
+      ],
+      0.35
+    ).catch(() => firstReply);
+    if (
+      fixedReply &&
+      !scriptFixNeeded(content, fixedReply) &&
+      !replyViolatesGuardrails(fixedReply)
+    ) {
+      return fixedReply;
+    }
+    return firstReply;
+  }
+
   if (
     (replyMatchesLanguageMode(firstReply, mode) && replyMatchesFeminineCompanionVoice(firstReply))
   ) {
