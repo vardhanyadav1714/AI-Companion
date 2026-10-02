@@ -24,7 +24,13 @@ const confirmationSchema = z.object({
     amount: z.number().nonnegative(),
     currency: z.string().trim().length(3),
     providerSubscriptionId: z.string().max(300),
-    currentEnd: z.string().nullable()
+    currentEnd: z.string().nullable(),
+    notification: z
+      .object({
+        title: z.string().trim().min(1).max(200),
+        body: z.string().trim().min(1).max(300)
+      })
+      .optional()
   })
 });
 
@@ -33,7 +39,11 @@ export async function registerPaymentConfirmationRoutes(app: FastifyInstance): P
     requireConfirmationToken(request);
     const body = confirmationSchema.parse(request.body ?? {});
     const { data } = body;
-    if (!data.active) return success({ status: "skipped", reason: "inactive_entitlement" });
+    // Inactive events are skipped unless they carry an explicit user
+    // notification (e.g. a failed-payment nudge).
+    if (!data.active && !data.notification) {
+      return success({ status: "skipped", reason: "inactive_entitlement" });
+    }
 
     const existing = await PaymentConfirmationModel.findOne({ eventId: data.eventId }).lean();
     if (existing?.status === "completed") {
@@ -55,12 +65,21 @@ export async function registerPaymentConfirmationRoutes(app: FastifyInstance): P
     );
 
     try {
+      const providerLabel = data.provider === "google_play" ? "Google Play" : "Razorpay";
+      const notification =
+        data.notification ??
+        (data.status === "grace_period" || data.status === "halted"
+          ? {
+              title: "Action needed for Eva Premium",
+              body: "Your renewal payment had an issue, but Premium continues for now. Please update your payment method soon."
+            }
+          : {
+              title: "Eva Premium is active",
+              body: `Your ${providerLabel} payment was confirmed. Premium chat is ready.`
+            });
       const delivery = await sendPushToUser(
         data.userId,
-        {
-          title: "Eva Premium is active",
-          body: `Your ${data.provider === "google_play" ? "Google Play" : "Razorpay"} payment was confirmed. Premium chat is ready.`
-        },
+        notification,
         {
           event: "payment_confirmation",
           eventId: data.eventId,
@@ -140,6 +159,20 @@ export async function registerPaymentConfirmationRoutes(app: FastifyInstance): P
       },
       { $sort: { revenue: -1 } }
     ]);
+    const byEventType = await PaymentConfirmationModel.aggregate([
+      { $match: { status: "completed", createdAt: { $gte: since } } },
+      {
+        $group: {
+          _id: { eventType: "$payload.eventType", provider: "$payload.provider" },
+          confirmed: { $sum: 1 },
+          revenue: { $sum: "$payload.amount" }
+        }
+      },
+      { $sort: { confirmed: -1 } }
+    ]);
+    const renewals = byEventType
+      .filter(group => /charge|renew/i.test(group._id.eventType))
+      .reduce((sum, group) => sum + group.confirmed, 0);
     const recent = await PaymentConfirmationModel.find({ status: "completed" })
       .sort({ updatedAt: -1 })
       .limit(50)
@@ -150,8 +183,10 @@ export async function registerPaymentConfirmationRoutes(app: FastifyInstance): P
       windowDays: query.days,
       totals: {
         confirmed: totalsAggregate[0]?.confirmed ?? 0,
-        revenue: totalsAggregate[0]?.revenue ?? 0
+        revenue: totalsAggregate[0]?.revenue ?? 0,
+        renewals
       },
+      byEventType,
       byProviderPlan,
       recent
     });
