@@ -32,8 +32,24 @@ const googleVerifySchema = z.object({
   productId: z.string().trim().min(1).max(200)
 });
 
+const razorpayVerifySchema = z.object({
+  razorpayPaymentId: z.string().trim().regex(/^pay_[a-zA-Z0-9]+$/),
+  razorpaySubscriptionId: z.string().trim().regex(/^sub_[a-zA-Z0-9]+$/),
+  razorpaySignature: z.string().trim().regex(/^[a-f0-9]{64}$/i)
+});
+
 export async function registerSubscriptionRoutes(app: FastifyInstance): Promise<void> {
   app.get("/plan", async () => success(getPremiumPlan()));
+
+  app.post("/razorpay/verify", async request => {
+    const authed = await requireAuth(request);
+    const body = razorpayVerifySchema.parse(request.body);
+    if (!subscriptionsServiceEnabled()) throw AppError.serviceUnavailable("Payment verification requires the subscription service");
+    const entitlement = await subscriptionRequest<Entitlement>("/subscriptions/confirm/razorpay", {
+      ...body, userId: authed.auth.userId
+    });
+    return success({ subscription: serializeState(await cacheEntitlement(authed.auth.userId, entitlement)), usage: await getQuotaOverview(authed.auth.userId) });
+  });
 
   app.post("/cancel", async request => {
     const authed = await requireAuth(request);
@@ -66,13 +82,13 @@ export async function registerSubscriptionRoutes(app: FastifyInstance): Promise<
     const authed = await requireAuth(request);
     const body = checkoutSchema.parse(request.body ?? {});
     if (subscriptionsServiceEnabled()) {
-      const checkout = await subscriptionRequest<{ checkoutUrl: string; subscription: Entitlement }>("/subscriptions/checkout/razorpay", {
+      const checkout = await subscriptionRequest<{ checkoutUrl: string; keyId: string; subscription: Entitlement }>("/subscriptions/checkout/razorpay", {
         userId: authed.auth.userId, email: authed.auth.user.email, name: authed.auth.user.name,
         externalTransactionToken: body.externalTransactionToken
       });
       const cached = await cacheEntitlement(authed.auth.userId, checkout.subscription);
       return success({ subscription: serializeState(cached), checkout: {
-        provider: "razorpay", subscriptionId: checkout.subscription.providerSubscriptionId, checkoutUrl: checkout.checkoutUrl
+        provider: "razorpay", subscriptionId: checkout.subscription.providerSubscriptionId, checkoutUrl: checkout.checkoutUrl, keyId: checkout.keyId
       } });
     }
     if (body.externalTransactionToken) throw AppError.serviceUnavailable("Alternative billing requires the subscription service");
