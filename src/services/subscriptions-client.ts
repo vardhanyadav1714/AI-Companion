@@ -8,6 +8,7 @@ export const subscriptionsServiceEnabled = () => Boolean(env.SUBSCRIPTIONS_SERVI
 export type Entitlement = {
   active: boolean; status: string; provider: string; providerSubscriptionId: string;
   planId: string; currentEnd: string | null;
+  autoRenew?: boolean; cancelAtPeriodEnd?: boolean;
 };
 
 export async function subscriptionRequest<T>(path: string, body?: unknown): Promise<T> {
@@ -18,7 +19,12 @@ export async function subscriptionRequest<T>(path: string, body?: unknown): Prom
     signal: AbortSignal.timeout(20000)
   });
   const result = await response.json() as { success: boolean; data: T; error?: { message?: string } };
-  if (!response.ok || !result.success) throw AppError.serviceUnavailable(result.error?.message || "Subscription service unavailable");
+  if (!response.ok || !result.success) {
+    const message = result.error?.message || "Subscription service unavailable";
+    if (response.status === 400) throw AppError.badRequest(message);
+    if (response.status === 403) throw new AppError(message, "FORBIDDEN", 403);
+    throw AppError.serviceUnavailable(message);
+  }
   return result.data;
 }
 
@@ -33,6 +39,7 @@ export async function cacheEntitlement(userId: string, entitlement: Entitlement)
     { $set: {
       planId: entitlement.planId, planName: plan.name, amount: plan.amount, currency: plan.currency,
       active: entitlement.active, status: entitlement.status,
+      autoRenew: entitlement.autoRenew, cancelAtPeriodEnd: entitlement.cancelAtPeriodEnd,
       currentEnd: entitlement.currentEnd ? new Date(entitlement.currentEnd) : null, lastSyncedAt: new Date()
     } }, { upsert: true, new: true }
   );

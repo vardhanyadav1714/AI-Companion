@@ -2,6 +2,7 @@ import mongoose from "mongoose";
 import type { FastifyBaseLogger } from "fastify";
 
 import { env } from "../config/index.js";
+import { PaymentConfirmationModel } from "../models/payment-confirmation.model.js";
 
 export type MongoHealth = {
   connected: boolean;
@@ -17,6 +18,7 @@ export async function connectMongoDB(logger: FastifyBaseLogger): Promise<void> {
     serverSelectionTimeoutMS: 5000,
     autoIndex: env.NODE_ENV !== "production"
   });
+  await PaymentConfirmationModel.createIndexes();
 
   logger.info(
     {

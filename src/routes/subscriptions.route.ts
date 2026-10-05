@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
+import { env } from "../config/index.js";
 
 import { AppError } from "../errors/app-error.js";
 import { requireAuth } from "../middleware/auth.js";
@@ -33,6 +34,13 @@ const googleVerifySchema = z.object({
 
 export async function registerSubscriptionRoutes(app: FastifyInstance): Promise<void> {
   app.get("/plan", async () => success(getPremiumPlan()));
+
+  app.post("/cancel", async request => {
+    const authed = await requireAuth(request);
+    if (!subscriptionsServiceEnabled()) throw AppError.serviceUnavailable("Subscription management requires the subscription service");
+    const entitlement = await subscriptionRequest<Entitlement>("/subscriptions/cancel", { userId: authed.auth.userId });
+    return success({ subscription: serializeState(await cacheEntitlement(authed.auth.userId, entitlement)), usage: await getQuotaOverview(authed.auth.userId) });
+  });
 
   app.get("/me", async (request: FastifyRequest) => {
     const authed = await requireAuth(request);
@@ -129,6 +137,9 @@ export async function registerSubscriptionRoutes(app: FastifyInstance): Promise<
   app.post("/google/verify", async (request: FastifyRequest) => {
     const authed = await requireAuth(request);
     const body = googleVerifySchema.parse(request.body);
+    if (env.NODE_ENV === "production" && !subscriptionsServiceEnabled()) {
+      throw AppError.serviceUnavailable("Google Play verification requires the subscription service");
+    }
     if (subscriptionsServiceEnabled()) {
       const entitlement = await subscriptionRequest<Entitlement>("/subscriptions/confirm/google-play", {
         ...body, userId: authed.auth.userId, email: authed.auth.user.email, name: authed.auth.user.name
@@ -290,6 +301,8 @@ function serializeState(subscription: SubscriptionDocument | null) {
     active: subscription.active,
     status: subscription.status,
     provider: subscription.provider,
+    autoRenew: subscription.autoRenew ?? false,
+    cancelAtPeriodEnd: subscription.cancelAtPeriodEnd ?? false,
     providerSubscriptionId: subscription.providerSubscriptionId ?? "",
     checkoutUrl: subscription.checkoutUrl ?? "",
     plan: {

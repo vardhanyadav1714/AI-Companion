@@ -10,6 +10,7 @@ const paymentConfirmationSchema = new Schema(
     status: { type: String, required: true, enum: ["processing", "completed", "failed"], default: "processing" },
     payload: { type: Schema.Types.Mixed },
     delivery: { type: Schema.Types.Mixed },
+    emailStatus: { type: String, enum: ["skipped", "sent", "failed"], default: "skipped" },
     lastError: { type: String, default: "" }
   },
   { timestamps: true }
