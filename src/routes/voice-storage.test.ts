@@ -1,0 +1,40 @@
+import Fastify from "fastify";
+import { beforeAll, beforeEach, expect, it, vi } from "vitest";
+const mocks = vi.hoisted(() => ({ save: vi.fn(), remove: vi.fn(), create: vi.fn(), release: vi.fn() }));
+vi.mock("../middleware/auth.js", () => ({ requireAuth: async () => ({ auth: { userId: "owner", user: { name: "Tester" } } }) }));
+vi.mock("../models/conversation.model.js", () => ({ ConversationModel: { findOne: () => ({ lean: async () => ({ companionId: "eva" }) }), findByIdAndUpdate: async () => {} } }));
+vi.mock("../models/message.model.js", () => ({ MessageModel: { find: () => ({ sort: () => ({ limit: () => ({ lean: async () => [] }) }) }), create: mocks.create } }));
+vi.mock("../services/media-storage.js", () => ({ decodeMedia: () => Buffer.alloc(1), savePrivateMedia: mocks.save, deletePrivateMedia: mocks.remove }));
+vi.mock("../services/companion.js", () => ({ generateEvaReply: async () => "hello" }));
+vi.mock("../services/companion-memory.js", () => ({ getRelevantMemories: async () => [], rememberConversationTurn: async () => {} }));
+vi.mock("../services/message-quota.js", () => ({ consumeMessageQuota: async () => ({ premium: true }), releaseMessageQuota: mocks.release }));
+vi.mock("../services/speech.js", () => ({ transcribeUserAudio: async () => ({ transcript: "hello" }), synthesizeCompanionSpeech: async () => ({ audioBase64: "reply", mimeType: "audio/wav" }) }));
+beforeAll(() => { Object.assign(process.env, { MEDIA_STORAGE_ENABLED: "true", MONGODB_URI: "mongodb://localhost/test", MONGODB_DATABASE: "test", JWT_SECRET: "test-secret-that-is-long-enough" }); });
+beforeEach(() => {
+  vi.resetAllMocks();
+  mocks.remove.mockResolvedValue(undefined);
+  mocks.release.mockResolvedValue(undefined);
+  mocks.save.mockResolvedValueOnce({ id: "user-media" }).mockResolvedValueOnce({ id: "assistant-media" });
+  mocks.create.mockImplementation(async record => ({ _id: "message", toObject: () => ({ ...record, _id: "message", createdAt: new Date() }) }));
+});
+async function send() {
+  const app = Fastify();
+  const { registerVoiceRoutes } = await import("./voice.route.js");
+  await registerVoiceRoutes(app);
+  try { return await app.inject({ method: "POST", url: "/chat", payload: { conversationId: "507f1f77bcf86cd799439011", companionId: "eva", audioBase64: "user", mimeType: "audio/wav" } }); }
+  finally { await app.close(); }
+}
+it("persists both sides of voice chat while preserving the existing base64 response", async () => {
+  const response = await send();
+  expect(response.statusCode).toBe(200);
+  expect(response.json().data.audio).toMatchObject({ base64: "reply", media: { id: "assistant-media" } });
+  expect(mocks.create.mock.calls[0]![0].metadata.media.id).toBe("user-media");
+  expect(mocks.create.mock.calls[1]![0].metadata.media.id).toBe("assistant-media");
+});
+it("cleans the first upload and restores quota if the second upload fails", async () => {
+  mocks.save.mockReset().mockResolvedValueOnce({ id: "user-media" }).mockRejectedValueOnce(new Error("storage failure"));
+  expect((await send()).statusCode).toBe(500);
+  expect(mocks.remove).toHaveBeenCalledWith("owner", "user-media");
+  expect(mocks.release).toHaveBeenCalled();
+  expect(mocks.create).not.toHaveBeenCalled();
+});

@@ -26,6 +26,13 @@ const envSchema = z.object({
     .transform((value) => value.toLowerCase() === "true"),
   LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"]).default("info"),
   PUBLIC_API_BASE_URL: z.union([z.string().url(), z.literal("")]).default(""),
+  MEDIA_STORAGE_ENABLED: z.string().default("false").transform(value => value === "true"),
+  MEDIA_S3_ENDPOINT: z.union([z.string().url(), z.literal("")]).default(""),
+  MEDIA_S3_REGION: z.string().default("us-east-1"),
+  MEDIA_S3_BUCKET: z.string().default("eva-private-media"),
+  MEDIA_S3_ACCESS_KEY_ID: z.string().default(""),
+  MEDIA_S3_SECRET_ACCESS_KEY: z.string().default(""),
+  MEDIA_MAX_BYTES: z.coerce.number().int().min(1024).max(20 * 1024 * 1024).default(10 * 1024 * 1024),
 
   MONGODB_URI: z.string().min(1, "MONGODB_URI is required"),
   MONGODB_DATABASE: z.string().min(1, "MONGODB_DATABASE is required"),

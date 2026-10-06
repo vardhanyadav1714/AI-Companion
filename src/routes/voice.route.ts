@@ -14,6 +14,7 @@ import { getRelevantMemories, rememberConversationTurn } from "../services/compa
 import { consumeMessageQuota, releaseMessageQuota } from "../services/message-quota.js";
 import { synthesizeCompanionSpeech, transcribeUserAudio } from "../services/speech.js";
 import { success } from "../utils/api-response.js";
+import { decodeMedia, savePrivateMedia, deletePrivateMedia } from "../services/media-storage.js";
 
 type MessageLike = {
   _id: { toString(): string };
@@ -38,9 +39,10 @@ const voiceChatSchema = z.object({
 });
 
 export async function registerVoiceRoutes(app: FastifyInstance): Promise<void> {
-  app.post("/chat", async (request: FastifyRequest) => {
+  app.post("/chat", { bodyLimit: Math.ceil(env.MEDIA_MAX_BYTES * 4 / 3) + 65536 }, async (request: FastifyRequest) => {
     const authed = await requireAuth(request);
     const body = voiceChatSchema.parse(request.body);
+    if (env.MEDIA_STORAGE_ENABLED) decodeMedia(body.audioBase64, body.mimeType);
     const replyStyle = getCompanionReplyStyle(body.personalityMode);
     const transcription = await transcribeUserAudio(body.audioBase64, body.mimeType);
     const conversationId = body.conversationId
@@ -71,6 +73,7 @@ export async function registerVoiceRoutes(app: FastifyInstance): Promise<void> {
 
     let reply: string;
     let speech: Awaited<ReturnType<typeof synthesizeCompanionSpeech>>;
+    const media: Awaited<ReturnType<typeof savePrivateMedia>>[] = [];
     try {
       reply = await generateEvaReply(
         transcription.transcript,
@@ -81,7 +84,12 @@ export async function registerVoiceRoutes(app: FastifyInstance): Promise<void> {
         authed.auth.user?.name
       );
       speech = await synthesizeCompanionSpeech(reply);
+      if (env.MEDIA_STORAGE_ENABLED) {
+        media.push(await savePrivateMedia(authed.auth.userId, body.audioBase64, body.mimeType));
+        media.push(await savePrivateMedia(authed.auth.userId, speech.audioBase64, speech.mimeType));
+      }
     } catch (error) {
+      await Promise.all(media.map(item => deletePrivateMedia(authed.auth.userId, item.id).catch(() => undefined)));
       await releaseMessageQuota(authed.auth.userId, usage).catch((refundError: unknown) => {
         request.log.error({ err: refundError }, "Failed to restore message quota after AI failure");
       });
@@ -94,6 +102,7 @@ export async function registerVoiceRoutes(app: FastifyInstance): Promise<void> {
       content: transcription.transcript,
       metadata: {
         kind: "voice",
+        ...(media[0] ? { media: media[0] } : {}),
         companionId,
         replyStyle: serializeReplyStyle(replyStyle),
         mimeType: body.mimeType,
@@ -108,6 +117,7 @@ export async function registerVoiceRoutes(app: FastifyInstance): Promise<void> {
       content: reply,
       metadata: {
         kind: "voice-reply",
+        ...(media[1] ? { media: media[1] } : {}),
         companionId,
         replyStyle: serializeReplyStyle(replyStyle),
         audioMimeType: speech.mimeType,
@@ -138,6 +148,7 @@ export async function registerVoiceRoutes(app: FastifyInstance): Promise<void> {
       reply,
       audio: {
         base64: speech.audioBase64,
+        ...(media[1] ? { media: media[1] } : {}),
         mimeType: speech.mimeType
       },
       userMessage: serializeMessage(userMessage.toObject() as MessageLike),

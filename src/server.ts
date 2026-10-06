@@ -3,12 +3,14 @@ import { connectMongoDB, disconnectMongoDB } from "./database/mongodb.js";
 import { startMemorySyncJob } from "./jobs/memory-sync-job.js";
 import { startProactiveMessageJob } from "./jobs/proactive-job.js";
 import { buildApp } from "./app.js";
+import { ensureMediaBucket } from "./services/media-storage.js";
 
 async function start(): Promise<void> {
   const app = await buildApp();
 
   try {
     await connectMongoDB(app.log);
+    await ensureMediaBucket();
 
     await app.listen({
       host: env.HOST,

@@ -12,6 +12,7 @@ import { UserModel, type UserDocument } from "../models/user.model.js";
 import { UserProfileModel } from "../models/user-profile.model.js";
 import { companionPersonas } from "./companion-personas.js";
 import { deleteMemoriesForUser } from "./companion-memory.js";
+import { deleteMediaForUser } from "./media-storage.js";
 
 export type AccountDeletionResult = {
   userId: string;
@@ -40,6 +41,7 @@ export async function deleteAccountData(
   }
 
   const companionIds = await companionIdsForUser(userId);
+  await deleteMediaForUser(userId);
   const memoryResult = await deleteMemoriesForUser(userId, companionIds);
   if (memoryResult.external.attempted && memoryResult.external.failed > 0) {
     logger?.warn(

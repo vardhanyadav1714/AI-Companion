@@ -299,3 +299,29 @@ For Play Store app access instructions, use:
 - OTP: `123456`
 
 The backend still creates a normal 10-minute email-code record for this test account, but skips Resend for it. All other email logins continue using random 6-digit OTPs sent through Resend.
+
+## Private Media Storage
+
+Voice recordings and generated voice replies are stored in SeaweedFS through
+its S3 gateway when `MEDIA_STORAGE_ENABLED=true`. MongoDB contains owner records
+and media references, not the binary files. Older audio was not persisted by the
+backend and cannot be recovered from transcripts. Existing clients still receive
+the voice reply's base64 data, so the server rollout does not require an app rebuild.
+
+Configure the `MEDIA_S3_*` settings from `.env.example` as Coolify runtime-only
+variables. Use the private Docker endpoint and keep the bucket non-public. The
+backend verifies/creates the bucket during startup; invalid credentials or an
+unreachable enabled store fail startup rather than silently losing media.
+
+`POST /api/v1/media` accepts PNG/JPEG/WebP images as `{ base64, mimeType }` with a
+10 MiB default decoded limit. `GET /api/v1/media/:id` streams media only to its
+authenticated owner; `DELETE /api/v1/media/:id` removes it. Message history returns
+media references for stored voice messages. Clients must send their authorization
+header when loading those paths; never expose the S3 key or credentials to clients.
+Account deletion removes stored media before removing account records.
+
+Use npm 10.9.4 and `npm ci` for reproducible builds. Preserve the SeaweedFS data
+volume and arrange encrypted off-server backups; a persistent Docker volume
+protects against container replacement, not host disk failure. Image upload and
+historical voice playback UI are separate client features; existing static
+companion pictures and Google-hosted profile pictures are not migrated automatically.

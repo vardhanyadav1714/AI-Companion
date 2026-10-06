@@ -27,6 +27,7 @@ type MessageLike = {
   role: "user" | "assistant";
   content: string;
   createdAt: Date;
+  metadata?: { kind?: string; media?: { id: string; mimeType: string; size: number; path: string } };
 };
 
 const conversationCreateSchema = z.object({
@@ -229,6 +230,7 @@ function serializeMessage(message: MessageLike) {
     id: message._id.toString(),
     role: message.role,
     content: message.content,
+    ...(message.metadata?.media ? { media: message.metadata.media, kind: message.metadata.kind } : {}),
     createdAt: message.createdAt.toISOString()
   };
 }
