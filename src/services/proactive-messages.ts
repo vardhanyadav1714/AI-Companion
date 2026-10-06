@@ -21,7 +21,7 @@ import {
   getCompanionReplyStyle
 } from "./companion-personas.js";
 import { buildNearestLanguageInstruction, inferResponseLanguage } from "./companion-prompt.js";
-import { sendPushToUser } from "./notifications.js";
+import { sendPushToUser, pushErrorCode } from "./notifications.js";
 
 export const PROACTIVE_MESSAGE_KIND = "proactive";
 
@@ -232,7 +232,12 @@ async function sendProactiveMessageToUser(
         companionId: companion.id,
         messageId: message._id.toString()
       }
-    ).catch(() => ({ sent: 0, failed: 1, prunedTokens: 0 }));
+    ).catch(error => ({ sent: 0, failed: 1, prunedTokens: 0, errorCodes: [pushErrorCode(error)] }));
+
+    await MessageModel.updateOne({ _id: message._id, userId }, { $set: { "metadata.push": {
+      status: push.sent > 0 ? "accepted" : "failed", sent: push.sent, failed: push.failed,
+      errorCodes: push.errorCodes ?? [], attemptedAt: now
+    } } }).catch(() => logger.warn({ code: "push/audit-update-failed" }, "Could not store proactive push delivery status"));
 
     logger.info(
       {
@@ -240,9 +245,10 @@ async function sendProactiveMessageToUser(
         conversationId: conversation._id.toString(),
         companionId: companion.id,
         pushSent: push.sent,
-        pushFailed: push.failed
+        pushFailed: push.failed,
+        pushErrorCodes: push.errorCodes ?? []
       },
-      "Sent proactive companion message"
+      "Stored proactive companion message and attempted push"
     );
 
     return push.sent > 0 ? "sent" : "failed";

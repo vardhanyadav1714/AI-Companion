@@ -300,6 +300,22 @@ For Play Store app access instructions, use:
 
 The backend still creates a normal 10-minute email-code record for this test account, but skips Resend for it. All other email logins continue using random 6-digit OTPs sent through Resend.
 
+## Push Notification Configuration
+
+Saving proactive messages and delivering notifications are separate operations.
+Configure `FCM_SERVICE_ACCOUNT_JSON` (or `FCM_SERVICE_ACCOUNT_B64`) on the core API
+as a runtime-only secret. For the current Android app, use a Firebase Admin
+service account from Firebase project `ai-companion-6ab69`, not the Google Play
+API project `ai-companion-505816`. The Android `google-services.json` is client
+configuration and is not an Admin credential. Never commit private-key JSON files.
+
+FCM payloads include notification and data fields: Android displays background
+notifications and preserves conversation navigation; the foreground app refreshes
+a visible chat instead. Logs and proactive message metadata include push acceptance
+counts and sanitized error codes, including `fcm/not-configured`. Acceptance by FCM
+does not guarantee display when the user disables the notification channel or
+force-stops the app. The Android foreground-suppression fix requires a new build.
+
 ## Private Media Storage
 
 Voice recordings and generated voice replies are stored in SeaweedFS through

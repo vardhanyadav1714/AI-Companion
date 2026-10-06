@@ -12,6 +12,7 @@ export type PushSendResult = {
   sent: number;
   failed: number;
   prunedTokens: number;
+  errorCodes?: string[];
 };
 
 type ServiceAccountLike = {
@@ -43,7 +44,7 @@ export async function sendPushToUser(
 
   const messaging = await getMessaging();
   if (!messaging) {
-    return { sent: 0, failed: devices.length, prunedTokens: 0 };
+    return { sent: 0, failed: devices.length, prunedTokens: 0, errorCodes: ["fcm/not-configured"] };
   }
 
   const payloadData: Record<string, string> = {
@@ -55,8 +56,9 @@ export async function sendPushToUser(
   const response = await messaging.sendEach(
     devices.map((device) => ({
       token: device.token,
+      notification,
       data: payloadData,
-      android: { priority: "high" as const }
+      android: { priority: "high" as const, notification: { channelId: "eva_replies", icon: "ic_notification_eva", color: "#FF3BB4" } }
     }))
   );
 
@@ -74,7 +76,8 @@ export async function sendPushToUser(
   return {
     sent: response.successCount,
     failed: response.failureCount,
-    prunedTokens: prunedTokens.length
+    prunedTokens: prunedTokens.length,
+    errorCodes: [...new Set(response.responses.filter(result => !result.success).map(result => pushErrorCode(result.error)))]
   };
 }
 
@@ -126,7 +129,11 @@ function isUnregisteredTokenError(error: unknown): boolean {
   const code = (error as { code?: string } | null)?.code ?? "";
   return (
     code === "messaging/registration-token-not-registered" ||
-    code === "messaging/invalid-registration-token" ||
-    code === "messaging/invalid-argument"
+    code === "messaging/invalid-registration-token"
   );
+}
+
+export function pushErrorCode(error: unknown): string {
+  const code = (error as { code?: unknown } | null)?.code;
+  return typeof code === "string" && /^(messaging|app)\/[a-z-]+$/.test(code) ? code : "fcm/send-failed";
 }
