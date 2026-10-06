@@ -15,6 +15,7 @@ import { consumeMessageQuota, releaseMessageQuota } from "../services/message-qu
 import { success } from "../utils/api-response.js";
 import { serializeMessage, type MessageLike } from "../utils/message-response.js";
 import { getPrivateMediaReference } from "../services/media-storage.js";
+import { notifyCompanionReply } from "../services/reply-notifications.js";
 
 type ConversationLike = {
   _id: { toString(): string };
@@ -183,6 +184,9 @@ export async function registerConversationRoutes(app: FastifyInstance): Promise<
         "metadata.replyStyle": serializeReplyStyle(replyStyle)
       }
     });
+
+    await notifyCompanionReply({ userId: authed.auth.userId, conversationId, companionId,
+      messageId: assistantMessage._id.toString(), content: reply }, request.log);
 
     return success({
       conversationId,

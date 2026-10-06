@@ -1,6 +1,7 @@
 import Fastify from "fastify";
 import { beforeAll, beforeEach, expect, it, vi } from "vitest";
-const mocks = vi.hoisted(() => ({ save: vi.fn(), remove: vi.fn(), create: vi.fn(), release: vi.fn() }));
+const mocks = vi.hoisted(() => ({ save: vi.fn(), remove: vi.fn(), create: vi.fn(), release: vi.fn(), notify: vi.fn() }));
+vi.mock("../services/reply-notifications.js", () => ({ notifyCompanionReply: mocks.notify }));
 vi.mock("../middleware/auth.js", () => ({ requireAuth: async () => ({ auth: { userId: "owner", user: { name: "Tester" } } }) }));
 vi.mock("../models/conversation.model.js", () => ({ ConversationModel: { findOne: () => ({ lean: async () => ({ companionId: "eva" }) }), findByIdAndUpdate: async () => {} } }));
 vi.mock("../models/message.model.js", () => ({ MessageModel: { find: () => ({ sort: () => ({ limit: () => ({ lean: async () => [] }) }) }), create: mocks.create } }));
@@ -27,6 +28,7 @@ async function send() {
 it("persists both sides of voice chat while preserving the existing base64 response", async () => {
   const response = await send();
   expect(response.statusCode).toBe(200);
+  expect(mocks.notify).toHaveBeenCalledWith(expect.objectContaining({ userId: "owner", content: "hello", messageId: "message" }), expect.anything());
   expect(response.json().data.audio).toMatchObject({ base64: "reply", media: { id: "507f1f77bcf86cd799439012" } });
   expect(response.json().data.userMessage.media.path).toBe("/api/v1/media/507f1f77bcf86cd799439011");
   expect(response.json().data.assistantMessage.media.path).toBe("/api/v1/media/507f1f77bcf86cd799439012");
@@ -39,4 +41,5 @@ it("cleans the first upload and restores quota if the second upload fails", asyn
   expect(mocks.remove).toHaveBeenCalledWith("owner", "user-media");
   expect(mocks.release).toHaveBeenCalled();
   expect(mocks.create).not.toHaveBeenCalled();
+  expect(mocks.notify).not.toHaveBeenCalled();
 });

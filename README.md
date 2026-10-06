@@ -303,6 +303,9 @@ The backend still creates a normal 10-minute email-code record for this test acc
 ## Push Notification Configuration
 
 Saving proactive messages and delivering notifications are separate operations.
+Normal text and voice chat routes also send a `kind=reply` push after the assistant
+message is persisted. Firebase failures do not fail the chat response; delivery
+acceptance and error codes are recorded in the assistant message's metadata.
 Configure `FCM_SERVICE_ACCOUNT_JSON` (or `FCM_SERVICE_ACCOUNT_B64`) on the core API
 as a runtime-only secret. For the current Android app, use a Firebase Admin
 service account from Firebase project `ai-companion-6ab69`, not the Google Play

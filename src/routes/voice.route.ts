@@ -16,6 +16,7 @@ import { synthesizeCompanionSpeech, transcribeUserAudio } from "../services/spee
 import { success } from "../utils/api-response.js";
 import { decodeMedia, savePrivateMedia, deletePrivateMedia } from "../services/media-storage.js";
 import { serializeMessage, type MessageLike } from "../utils/message-response.js";
+import { notifyCompanionReply } from "../services/reply-notifications.js";
 
 type ConversationLike = {
   _id: { toString(): string };
@@ -134,6 +135,9 @@ export async function registerVoiceRoutes(app: FastifyInstance): Promise<void> {
         "metadata.replyStyle": serializeReplyStyle(replyStyle)
       }
     });
+
+    await notifyCompanionReply({ userId: authed.auth.userId, conversationId, companionId,
+      messageId: assistantMessage._id.toString(), content: reply }, request.log);
 
     return success({
       conversationId,
