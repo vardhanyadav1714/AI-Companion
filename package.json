@@ -11,6 +11,7 @@
     "start": "node dist/server.js",
     "check:media-storage": "node dist/commands/media-storage-check.js",
     "check:media-references": "node dist/commands/media-reference-check.js",
+    "check:push": "node dist/commands/push-check.js",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "eslint \"src/**/*.ts\"",
     "test": "vitest run --cache false"

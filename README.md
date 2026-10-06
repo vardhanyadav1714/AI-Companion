@@ -316,6 +316,11 @@ counts and sanitized error codes, including `fcm/not-configured`. Acceptance by 
 does not guarantee display when the user disables the notification channel or
 force-stops the app. The Android foreground-suppression fix requires a new build.
 
+Run `npm run check:push` inside the configured backend container to authenticate
+with Google and validate notification payloads against up to 20 recently registered
+Android device tokens. This is a Firebase dry run: no notification is delivered,
+no tokens are modified, and output includes only counts and sanitized error codes.
+
 ## Private Media Storage
 
 Voice recordings and generated voice replies are stored in SeaweedFS through
