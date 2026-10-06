@@ -14,7 +14,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   mocks.remove.mockResolvedValue(undefined);
   mocks.release.mockResolvedValue(undefined);
-  mocks.save.mockResolvedValueOnce({ id: "user-media" }).mockResolvedValueOnce({ id: "assistant-media" });
+  mocks.save.mockResolvedValueOnce({ id: "507f1f77bcf86cd799439011", mimeType: "audio/wav", size: 12 }).mockResolvedValueOnce({ id: "507f1f77bcf86cd799439012", mimeType: "audio/wav", size: 12 });
   mocks.create.mockImplementation(async record => ({ _id: "message", toObject: () => ({ ...record, _id: "message", createdAt: new Date() }) }));
 });
 async function send() {
@@ -27,9 +27,11 @@ async function send() {
 it("persists both sides of voice chat while preserving the existing base64 response", async () => {
   const response = await send();
   expect(response.statusCode).toBe(200);
-  expect(response.json().data.audio).toMatchObject({ base64: "reply", media: { id: "assistant-media" } });
-  expect(mocks.create.mock.calls[0]![0].metadata.media.id).toBe("user-media");
-  expect(mocks.create.mock.calls[1]![0].metadata.media.id).toBe("assistant-media");
+  expect(response.json().data.audio).toMatchObject({ base64: "reply", media: { id: "507f1f77bcf86cd799439012" } });
+  expect(response.json().data.userMessage.media.path).toBe("/api/v1/media/507f1f77bcf86cd799439011");
+  expect(response.json().data.assistantMessage.media.path).toBe("/api/v1/media/507f1f77bcf86cd799439012");
+  expect(mocks.create.mock.calls[0]![0].metadata.media.id).toBe("507f1f77bcf86cd799439011");
+  expect(mocks.create.mock.calls[1]![0].metadata.media.id).toBe("507f1f77bcf86cd799439012");
 });
 it("cleans the first upload and restores quota if the second upload fails", async () => {
   mocks.save.mockReset().mockResolvedValueOnce({ id: "user-media" }).mockRejectedValueOnce(new Error("storage failure"));

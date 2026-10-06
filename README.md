@@ -317,6 +317,18 @@ After building, run `npm run check:media-storage` inside the configured backend
 container to verify private upload, read, and deletion with a temporary object.
 This check does not read or modify any user's files.
 
+`npm run check:media-references` performs a read-only MongoDB audit of the most
+recent 100 message media references, checking their paths, ownership, MIME types,
+and sizes, then reloads the newest attachment from S3. It prints only aggregate
+counts and pass/fail status, never chat text, media contents, or user identifiers.
+Add `-- --fixture` to also verify saving a temporary media/message pair in MongoDB
+and reloading its bytes from SeaweedFS. It uses fresh IDs unrelated to real users
+and removes its records and file afterward.
+Both immediate voice responses and reloaded message history include canonical
+`/api/v1/media/:id` references. Upload an image first, then send its `mediaId` with
+a text message to attach it to the conversation; client-supplied external paths
+are never accepted. This persists the attachment but does not add AI vision.
+
 `POST /api/v1/media` accepts PNG/JPEG/WebP images as `{ base64, mimeType }` with a
 10 MiB default decoded limit. `GET /api/v1/media/:id` streams media only to its
 authenticated owner; `DELETE /api/v1/media/:id` removes it. Message history returns

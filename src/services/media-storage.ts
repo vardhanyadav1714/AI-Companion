@@ -70,6 +70,12 @@ export async function readPrivateMedia(userId: string, id: string) {
   return { stream: object.Body, mimeType: String(record.mimeType), size: Number(record.size) };
 }
 
+export async function getPrivateMediaReference(userId: string, id: string) {
+  const record = await MediaModel.findOne({ _id: id, userId, ready: true }).lean();
+  if (!record) throw AppError.notFound("Media not found");
+  return { id: record._id.toString(), mimeType: String(record.mimeType), size: Number(record.size), path: `/api/v1/media/${record._id}` };
+}
+
 export async function deletePrivateMedia(userId: string, id: string): Promise<void> {
   const record = await MediaModel.findOne({ _id: id, userId }).lean();
   if (!record) return;

@@ -13,6 +13,8 @@ import { getCompanionPersona, getCompanionReplyStyle } from "../services/compani
 import { getRelevantMemories, rememberConversationTurn } from "../services/companion-memory.js";
 import { consumeMessageQuota, releaseMessageQuota } from "../services/message-quota.js";
 import { success } from "../utils/api-response.js";
+import { serializeMessage, type MessageLike } from "../utils/message-response.js";
+import { getPrivateMediaReference } from "../services/media-storage.js";
 
 type ConversationLike = {
   _id: { toString(): string };
@@ -20,14 +22,6 @@ type ConversationLike = {
   companionId: string;
   lastMessageAt: Date;
   metadata?: unknown;
-};
-
-type MessageLike = {
-  _id: { toString(): string };
-  role: "user" | "assistant";
-  content: string;
-  createdAt: Date;
-  metadata?: { kind?: string; media?: { id: string; mimeType: string; size: number; path: string } };
 };
 
 const conversationCreateSchema = z.object({
@@ -39,6 +33,7 @@ const conversationCreateSchema = z.object({
 });
 
 const messageCreateSchema = z.object({
+  mediaId: z.string().regex(/^[a-f0-9]{24}$/i).optional(),
   content: z.string().trim().min(1).max(4000),
   role: z.literal("user").optional().default("user"),
   companionId: z.string().trim().min(1).max(80).optional().default("eva"),
@@ -85,13 +80,13 @@ export async function registerConversationRoutes(app: FastifyInstance): Promise<
       userId: authed.auth.userId,
       conversationId
     })
-      .sort({ createdAt: 1 })
+      .sort({ createdAt: -1, _id: -1 })
       .limit(200)
       .lean<MessageLike[]>();
 
     return success({
       conversationId,
-      messages: messages.map(serializeMessage)
+      messages: messages.reverse().map(serializeMessage)
     });
   });
 
@@ -109,6 +104,8 @@ export async function registerConversationRoutes(app: FastifyInstance): Promise<
       );
     }
     const companionId = conversation.companionId;
+    const attachment = body.mediaId ? await getPrivateMediaReference(authed.auth.userId, body.mediaId) : undefined;
+    if (attachment && !attachment.mimeType.startsWith("image/")) throw AppError.badRequest("Only image attachments are supported");
     const useMemory = !contentViolatesGuardrails(body.content);
     const usage = await consumeMessageQuota(authed.auth.userId);
 
@@ -155,6 +152,7 @@ export async function registerConversationRoutes(app: FastifyInstance): Promise<
       role: "user",
       content: body.content,
       metadata: {
+        ...(attachment ? { kind: "image", media: attachment } : {}),
         companionId,
         replyStyle: serializeReplyStyle(replyStyle)
       }
@@ -222,16 +220,6 @@ function serializeConversation(conversation: ConversationLike) {
     companionId: conversation.companionId,
     lastMessageAt: conversation.lastMessageAt.toISOString(),
     metadata: conversation.metadata ?? {}
-  };
-}
-
-function serializeMessage(message: MessageLike) {
-  return {
-    id: message._id.toString(),
-    role: message.role,
-    content: message.content,
-    ...(message.metadata?.media ? { media: message.metadata.media, kind: message.metadata.kind } : {}),
-    createdAt: message.createdAt.toISOString()
   };
 }
 

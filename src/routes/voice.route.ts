@@ -15,13 +15,7 @@ import { consumeMessageQuota, releaseMessageQuota } from "../services/message-qu
 import { synthesizeCompanionSpeech, transcribeUserAudio } from "../services/speech.js";
 import { success } from "../utils/api-response.js";
 import { decodeMedia, savePrivateMedia, deletePrivateMedia } from "../services/media-storage.js";
-
-type MessageLike = {
-  _id: { toString(): string };
-  role: "user" | "assistant";
-  content: string;
-  createdAt: Date;
-};
+import { serializeMessage, type MessageLike } from "../utils/message-response.js";
 
 type ConversationLike = {
   _id: { toString(): string };
@@ -200,15 +194,6 @@ async function ensureConversation(
     );
   }
   return conversationId;
-}
-
-function serializeMessage(message: MessageLike) {
-  return {
-    id: message._id.toString(),
-    role: message.role,
-    content: message.content,
-    createdAt: message.createdAt.toISOString()
-  };
 }
 
 function serializeReplyStyle(replyStyle: ReturnType<typeof getCompanionReplyStyle>) {
