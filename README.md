@@ -313,6 +313,10 @@ variables. Use the private Docker endpoint and keep the bucket non-public. The
 backend verifies/creates the bucket during startup; invalid credentials or an
 unreachable enabled store fail startup rather than silently losing media.
 
+After building, run `npm run check:media-storage` inside the configured backend
+container to verify private upload, read, and deletion with a temporary object.
+This check does not read or modify any user's files.
+
 `POST /api/v1/media` accepts PNG/JPEG/WebP images as `{ base64, mimeType }` with a
 10 MiB default decoded limit. `GET /api/v1/media/:id` streams media only to its
 authenticated owner; `DELETE /api/v1/media/:id` removes it. Message history returns
