@@ -24,13 +24,13 @@ beforeEach(() => {
   mocks.request.mockResolvedValue({ active: true });
 });
 const payment = { razorpayPaymentId: "pay_test", razorpaySubscriptionId: "sub_test", razorpaySignature: "a".repeat(64) };
-async function send(payload: unknown = payment, path = "/razorpay/verify") {
+async function send(payload: unknown = payment, path = "/razorpay/verify", method: "GET" | "POST" = "POST") {
   const app = Fastify();
   const { registerErrorHandler } = await import("../middleware/error-handler.js");
   const { registerSubscriptionRoutes } = await import("./subscriptions.route.js");
   registerErrorHandler(app);
   await registerSubscriptionRoutes(app);
-  try { return await app.inject({ method: "POST", url: path, payload }); }
+  try { return await app.inject({ method, url: path, ...(method === "POST" ? { payload } : {}) }); }
   finally { await app.close(); }
 }
 it("verifies using the authenticated owner, not a supplied user id", async () => {
@@ -71,4 +71,16 @@ it("forwards India choice metadata with the authenticated owner", async () => {
   expect(mocks.request).toHaveBeenCalledWith("/subscriptions/checkout/razorpay", {
     ...choice, userId: "owner", email: "test@example.com", name: "Tester"
   });
+});
+it("uses the billing service rollout switch instead of hard-coding enabled", async () => {
+  mocks.request.mockResolvedValue({ alternativeBillingEnabled: false, alternativeBillingCountries: ["IN"] });
+  const response = await send(undefined, "/billing-options", "GET");
+  expect(response.json().data.alternativeBillingEnabled).toBe(false);
+  expect(mocks.request).toHaveBeenCalledWith("/billing/options");
+});
+it("falls back to Play-only options when the subscription service is disabled", async () => {
+  mocks.enabled.mockReturnValue(false);
+  const response = await send(undefined, "/billing-options", "GET");
+  expect(response.json().data).toEqual({ alternativeBillingEnabled: false, alternativeBillingCountries: [] });
+  expect(mocks.request).not.toHaveBeenCalled();
 });

@@ -41,6 +41,11 @@ const razorpayVerifySchema = z.object({
 });
 
 export async function registerSubscriptionRoutes(app: FastifyInstance): Promise<void> {
+  app.get("/billing-options", async request => {
+    await requireAuth(request);
+    if (!subscriptionsServiceEnabled()) return success({ alternativeBillingEnabled: false, alternativeBillingCountries: [] });
+    return success(await subscriptionRequest("/billing/options"));
+  });
   app.get("/plan", async () => success(getPremiumPlan()));
 
   app.post("/razorpay/verify", async request => {
