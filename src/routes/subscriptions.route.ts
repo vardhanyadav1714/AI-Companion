@@ -24,6 +24,8 @@ import { subscriptionsServiceEnabled, subscriptionRequest, cacheEntitlement, typ
 
 const checkoutSchema = z.object({
   externalTransactionToken: z.string().min(1).max(4096).optional(),
+  billingCountryCode: z.string().regex(/^[A-Z]{2}$/).optional(),
+  billingAdministrativeArea: z.string().trim().max(80).optional(),
   planId: z.string().trim().optional()
 });
 
@@ -84,7 +86,9 @@ export async function registerSubscriptionRoutes(app: FastifyInstance): Promise<
     if (subscriptionsServiceEnabled()) {
       const checkout = await subscriptionRequest<{ checkoutUrl: string; keyId: string; subscription: Entitlement }>("/subscriptions/checkout/razorpay", {
         userId: authed.auth.userId, email: authed.auth.user.email, name: authed.auth.user.name,
-        externalTransactionToken: body.externalTransactionToken
+        externalTransactionToken: body.externalTransactionToken,
+        billingCountryCode: body.billingCountryCode,
+        billingAdministrativeArea: body.billingAdministrativeArea
       });
       const cached = await cacheEntitlement(authed.auth.userId, checkout.subscription);
       return success({ subscription: serializeState(cached), checkout: {

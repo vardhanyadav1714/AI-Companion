@@ -64,3 +64,11 @@ it("passes the public key and server subscription id to native checkout", async 
   expect(response.statusCode).toBe(200);
   expect(response.json().data.checkout).toEqual({ provider: "razorpay", keyId: "rzp_test_public", subscriptionId: "sub_test", checkoutUrl: "https://rzp.io/test" });
 });
+it("forwards India choice metadata with the authenticated owner", async () => {
+  mocks.request.mockResolvedValue({ keyId: "rzp_test_public", subscription: { providerSubscriptionId: "sub_test" } });
+  const choice = { externalTransactionToken: "play-choice-token", billingCountryCode: "IN", billingAdministrativeArea: "DELHI" };
+  expect((await send({ ...choice, userId: "attacker" }, "/checkout")).statusCode).toBe(200);
+  expect(mocks.request).toHaveBeenCalledWith("/subscriptions/checkout/razorpay", {
+    ...choice, userId: "owner", email: "test@example.com", name: "Tester"
+  });
+});
