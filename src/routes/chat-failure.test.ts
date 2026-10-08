@@ -8,7 +8,7 @@ const mocks = vi.hoisted(() => ({
   release: vi.fn(),
   createMessage: vi.fn(),
   remember: vi.fn(),
-  synthesize: vi.fn()
+  synthesize: vi.fn(), history: vi.fn(), remove: vi.fn()
 }));
 vi.mock("../middleware/auth.js", () => ({ requireAuth: async () => ({ auth: { userId: "user-1", user: { name: "Vardhan" } } }) }));
 vi.mock("../models/conversation.model.js", () => ({
@@ -16,8 +16,9 @@ vi.mock("../models/conversation.model.js", () => ({
 }));
 vi.mock("../models/message.model.js", () => ({
   MessageModel: {
-    find: () => ({ sort: () => ({ limit: () => ({ lean: async () => [] }) }) }),
-    create: mocks.createMessage
+    find: () => ({ sort: () => ({ limit: () => ({ lean: mocks.history }) }) }),
+    create: mocks.createMessage,
+    deleteOne: () => ({ exec: mocks.remove })
   }
 }));
 vi.mock("../services/companion.js", () => ({ generateEvaReply: mocks.generate }));
@@ -41,6 +42,39 @@ beforeEach(() => {
   mocks.consume.mockResolvedValue(usage);
   mocks.release.mockResolvedValue(undefined);
   mocks.generate.mockRejectedValue(AppError.serviceUnavailable("AI temporarily unavailable"));
+  mocks.history.mockResolvedValue([]);
+  mocks.remove.mockResolvedValue({ deletedCount: 1 });
+});
+
+it.each(["text", "voice"])("restores quota when loading %s history fails", async kind => {
+  mocks.history.mockRejectedValueOnce(new Error("MongoDB read failed"));
+  const app = Fastify();
+  const { registerConversationRoutes } = await import("./conversations.route.js");
+  const { registerVoiceRoutes } = await import("./voice.route.js");
+  await app.register(registerConversationRoutes, { prefix: "/conversations" });
+  await app.register(registerVoiceRoutes, { prefix: "/voice" });
+  try {
+    const id = "507f1f77bcf86cd799439011";
+    const r = await app.inject({ method: "POST", url: kind === "text" ? `/conversations/${id}/messages` : "/voice/chat",
+      payload: kind === "text" ? { content: "hello" } : { conversationId: id, audioBase64: "dGVzdA==" } });
+    expect(r.statusCode).toBe(500);
+    expect(mocks.release).toHaveBeenCalledTimes(1);
+    expect(mocks.generate).not.toHaveBeenCalled();
+  } finally { await app.close(); }
+});
+
+it("cleans partial text writes and restores quota when the assistant save fails", async () => {
+  mocks.generate.mockResolvedValueOnce("reply");
+  mocks.createMessage.mockResolvedValueOnce({ _id: "partial-user" }).mockRejectedValueOnce(new Error("MongoDB write failed"));
+  const app = Fastify();
+  const { registerConversationRoutes } = await import("./conversations.route.js");
+  await app.register(registerConversationRoutes);
+  try {
+    expect((await app.inject({ method: "POST", url: "/507f1f77bcf86cd799439011/messages", payload: { content: "hello" } })).statusCode).toBe(500);
+    expect(mocks.remove).toHaveBeenCalledTimes(2);
+    expect(mocks.release).toHaveBeenCalledTimes(1);
+    expect(mocks.remember).not.toHaveBeenCalled();
+  } finally { await app.close(); }
 });
 
 it.each(["text", "voice"])("restores the quota and does not persist a failed %s turn", async kind => {

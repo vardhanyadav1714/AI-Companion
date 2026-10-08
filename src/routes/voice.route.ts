@@ -11,7 +11,7 @@ import { contentViolatesGuardrails } from "../services/companion-guardrails.js";
 import { generateEvaReply } from "../services/companion.js";
 import { getCompanionPersona, getCompanionReplyStyle } from "../services/companion-personas.js";
 import { getRelevantMemories, rememberConversationTurn } from "../services/companion-memory.js";
-import { consumeMessageQuota, releaseMessageQuota } from "../services/message-quota.js";
+import { withMessageQuota } from "../services/quota-turn.js";
 import { synthesizeCompanionSpeech, transcribeUserAudio } from "../services/speech.js";
 import { success } from "../utils/api-response.js";
 import { decodeMedia, savePrivateMedia, deletePrivateMedia } from "../services/media-storage.js";
@@ -45,7 +45,7 @@ export async function registerVoiceRoutes(app: FastifyInstance): Promise<void> {
       : await createConversation(authed.auth.userId, body.companionId, replyStyle.id);
     const companionId = getCompanionPersona(body.companionId).id;
     const useMemory = !contentViolatesGuardrails(transcription.transcript);
-    const usage = await consumeMessageQuota(authed.auth.userId);
+    const { usage, reply, speech, media, userMessage, assistantMessage } = await withMessageQuota(authed.auth.userId, request.log, async (usage, onRollback) => {
 
     const recent = await MessageModel.find({
       userId: authed.auth.userId,
@@ -66,11 +66,8 @@ export async function registerVoiceRoutes(app: FastifyInstance): Promise<void> {
         ).catch(() => [])
       : [];
 
-    let reply: string;
-    let speech: Awaited<ReturnType<typeof synthesizeCompanionSpeech>>;
     const media: Awaited<ReturnType<typeof savePrivateMedia>>[] = [];
-    try {
-      reply = await generateEvaReply(
+    const reply = await generateEvaReply(
         transcription.transcript,
         history,
         memories,
@@ -78,19 +75,19 @@ export async function registerVoiceRoutes(app: FastifyInstance): Promise<void> {
         replyStyle.id,
         authed.auth.user?.name
       );
-      speech = await synthesizeCompanionSpeech(reply);
+    const speech = await synthesizeCompanionSpeech(reply);
       if (env.MEDIA_STORAGE_ENABLED) {
-        media.push(await savePrivateMedia(authed.auth.userId, body.audioBase64, body.mimeType));
-        media.push(await savePrivateMedia(authed.auth.userId, speech.audioBase64, speech.mimeType));
+        const userMedia = await savePrivateMedia(authed.auth.userId, body.audioBase64, body.mimeType);
+        media.push(userMedia);
+        onRollback(() => deletePrivateMedia(authed.auth.userId, userMedia.id));
+        const assistantMedia = await savePrivateMedia(authed.auth.userId, speech.audioBase64, speech.mimeType);
+        media.push(assistantMedia);
+        onRollback(() => deletePrivateMedia(authed.auth.userId, assistantMedia.id));
       }
-    } catch (error) {
-      await Promise.all(media.map(item => deletePrivateMedia(authed.auth.userId, item.id).catch(() => undefined)));
-      await releaseMessageQuota(authed.auth.userId, usage).catch((refundError: unknown) => {
-        request.log.error({ err: refundError }, "Failed to restore message quota after AI failure");
-      });
-      throw error;
-    }
+    const userMessageId = new mongoose.Types.ObjectId();
+    onRollback(() => MessageModel.deleteOne({ _id: userMessageId, userId: authed.auth.userId }).exec());
     const userMessage = await MessageModel.create({
+      _id: userMessageId,
       userId: authed.auth.userId,
       conversationId,
       role: "user",
@@ -105,7 +102,10 @@ export async function registerVoiceRoutes(app: FastifyInstance): Promise<void> {
         sarvamRequestId: transcription.requestId
       }
     });
+    const assistantMessageId = new mongoose.Types.ObjectId();
+    onRollback(() => MessageModel.deleteOne({ _id: assistantMessageId, userId: authed.auth.userId }).exec());
     const assistantMessage = await MessageModel.create({
+      _id: assistantMessageId,
       userId: authed.auth.userId,
       conversationId,
       role: "assistant",
@@ -118,6 +118,8 @@ export async function registerVoiceRoutes(app: FastifyInstance): Promise<void> {
         audioMimeType: speech.mimeType,
         sarvamRequestId: speech.requestId
       }
+    });
+    return { usage, reply, speech, media, userMessage, assistantMessage };
     });
     if (useMemory) {
       await rememberConversationTurn({
@@ -134,10 +136,11 @@ export async function registerVoiceRoutes(app: FastifyInstance): Promise<void> {
         lastMessageAt: new Date(),
         "metadata.replyStyle": serializeReplyStyle(replyStyle)
       }
-    });
+    }).catch((err: unknown) => request.log.error({ err }, "Could not update conversation preview after saved voice reply"));
 
-    await notifyCompanionReply({ userId: authed.auth.userId, conversationId, companionId,
-      messageId: assistantMessage._id.toString(), content: reply }, request.log);
+    await Promise.resolve().then(() => notifyCompanionReply({ userId: authed.auth.userId, conversationId, companionId,
+      messageId: assistantMessage._id.toString(), content: reply }, request.log))
+      .catch((err: unknown) => request.log.error({ err }, "Could not notify user after saved voice reply"));
 
     return success({
       conversationId,

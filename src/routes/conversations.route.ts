@@ -11,7 +11,7 @@ import { contentViolatesGuardrails } from "../services/companion-guardrails.js";
 import { generateEvaReply } from "../services/companion.js";
 import { getCompanionPersona, getCompanionReplyStyle } from "../services/companion-personas.js";
 import { getRelevantMemories, rememberConversationTurn } from "../services/companion-memory.js";
-import { consumeMessageQuota, releaseMessageQuota } from "../services/message-quota.js";
+import { withMessageQuota } from "../services/quota-turn.js";
 import { success } from "../utils/api-response.js";
 import { serializeMessage, type MessageLike } from "../utils/message-response.js";
 import { getPrivateMediaReference } from "../services/media-storage.js";
@@ -108,7 +108,7 @@ export async function registerConversationRoutes(app: FastifyInstance): Promise<
     const attachment = body.mediaId ? await getPrivateMediaReference(authed.auth.userId, body.mediaId) : undefined;
     if (attachment && !attachment.mimeType.startsWith("image/")) throw AppError.badRequest("Only image attachments are supported");
     const useMemory = !contentViolatesGuardrails(body.content);
-    const usage = await consumeMessageQuota(authed.auth.userId);
+    const { usage, reply, userMessage, assistantMessage } = await withMessageQuota(authed.auth.userId, request.log, async (usage, onRollback) => {
 
     const recent = await MessageModel.find({
       userId: authed.auth.userId,
@@ -131,9 +131,7 @@ export async function registerConversationRoutes(app: FastifyInstance): Promise<
         ).catch(() => [])
       : [];
 
-    let reply: string;
-    try {
-      reply = await generateEvaReply(
+    const reply = await generateEvaReply(
         body.content,
         history,
         memories,
@@ -141,13 +139,10 @@ export async function registerConversationRoutes(app: FastifyInstance): Promise<
         replyStyle.id,
         authed.auth.user?.name
       );
-    } catch (error) {
-      await releaseMessageQuota(authed.auth.userId, usage).catch((refundError: unknown) => {
-        request.log.error({ err: refundError }, "Failed to restore message quota after AI failure");
-      });
-      throw error;
-    }
+    const userMessageId = new mongoose.Types.ObjectId();
+    onRollback(() => MessageModel.deleteOne({ _id: userMessageId, userId: authed.auth.userId }).exec());
     const userMessage = await MessageModel.create({
+      _id: userMessageId,
       userId: authed.auth.userId,
       conversationId,
       role: "user",
@@ -158,7 +153,10 @@ export async function registerConversationRoutes(app: FastifyInstance): Promise<
         replyStyle: serializeReplyStyle(replyStyle)
       }
     });
+    const assistantMessageId = new mongoose.Types.ObjectId();
+    onRollback(() => MessageModel.deleteOne({ _id: assistantMessageId, userId: authed.auth.userId }).exec());
     const assistantMessage = await MessageModel.create({
+      _id: assistantMessageId,
       userId: authed.auth.userId,
       conversationId,
       role: "assistant",
@@ -167,6 +165,8 @@ export async function registerConversationRoutes(app: FastifyInstance): Promise<
         companionId,
         replyStyle: serializeReplyStyle(replyStyle)
       }
+    });
+    return { usage, reply, userMessage, assistantMessage };
     });
     if (useMemory) {
       await rememberConversationTurn({
@@ -183,18 +183,19 @@ export async function registerConversationRoutes(app: FastifyInstance): Promise<
         lastMessageAt: new Date(),
         "metadata.replyStyle": serializeReplyStyle(replyStyle)
       }
-    });
+    }).catch((err: unknown) => request.log.error({ err }, "Could not update conversation preview after saved reply"));
 
-    await notifyCompanionReply({ userId: authed.auth.userId, conversationId, companionId,
-      messageId: assistantMessage._id.toString(), content: reply }, request.log);
-
-    return success({
+    const response = {
       conversationId,
       userMessage: serializeMessage(userMessage.toObject() as MessageLike),
       assistantMessage: serializeMessage(assistantMessage.toObject() as MessageLike),
       reply,
       usage
-    });
+    };
+    await Promise.resolve().then(() => notifyCompanionReply({ userId: authed.auth.userId, conversationId, companionId,
+      messageId: assistantMessage._id.toString(), content: reply }, request.log))
+      .catch((err: unknown) => request.log.error({ err }, "Could not notify user after saved reply"));
+    return success(response);
   });
 }
 

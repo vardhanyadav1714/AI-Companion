@@ -1,10 +1,10 @@
 import Fastify from "fastify";
 import { beforeAll, beforeEach, expect, it, vi } from "vitest";
-const mocks = vi.hoisted(() => ({ save: vi.fn(), remove: vi.fn(), create: vi.fn(), release: vi.fn(), notify: vi.fn() }));
+const mocks = vi.hoisted(() => ({ save: vi.fn(), remove: vi.fn(), removeMessage: vi.fn(), create: vi.fn(), release: vi.fn(), notify: vi.fn() }));
 vi.mock("../services/reply-notifications.js", () => ({ notifyCompanionReply: mocks.notify }));
 vi.mock("../middleware/auth.js", () => ({ requireAuth: async () => ({ auth: { userId: "owner", user: { name: "Tester" } } }) }));
 vi.mock("../models/conversation.model.js", () => ({ ConversationModel: { findOne: () => ({ lean: async () => ({ companionId: "eva" }) }), findByIdAndUpdate: async () => {} } }));
-vi.mock("../models/message.model.js", () => ({ MessageModel: { find: () => ({ sort: () => ({ limit: () => ({ lean: async () => [] }) }) }), create: mocks.create } }));
+vi.mock("../models/message.model.js", () => ({ MessageModel: { find: () => ({ sort: () => ({ limit: () => ({ lean: async () => [] }) }) }), create: mocks.create, deleteOne: () => ({ exec: mocks.removeMessage }) } }));
 vi.mock("../services/media-storage.js", () => ({ decodeMedia: () => Buffer.alloc(1), savePrivateMedia: mocks.save, deletePrivateMedia: mocks.remove }));
 vi.mock("../services/companion.js", () => ({ generateEvaReply: async () => "hello" }));
 vi.mock("../services/companion-memory.js", () => ({ getRelevantMemories: async () => [], rememberConversationTurn: async () => {} }));
@@ -15,8 +15,26 @@ beforeEach(() => {
   vi.resetAllMocks();
   mocks.remove.mockResolvedValue(undefined);
   mocks.release.mockResolvedValue(undefined);
+  mocks.removeMessage.mockResolvedValue({ deletedCount: 1 });
   mocks.save.mockResolvedValueOnce({ id: "507f1f77bcf86cd799439011", mimeType: "audio/wav", size: 12 }).mockResolvedValueOnce({ id: "507f1f77bcf86cd799439012", mimeType: "audio/wav", size: 12 });
   mocks.create.mockImplementation(async record => ({ _id: "message", toObject: () => ({ ...record, _id: "message", createdAt: new Date() }) }));
+});
+
+it("cleans both uploads and partial messages when voice persistence fails", async () => {
+  mocks.create.mockReset().mockResolvedValueOnce({ _id: "partial" }).mockRejectedValueOnce(new Error("MongoDB write failed"));
+  expect((await send()).statusCode).toBe(500);
+  expect(mocks.remove).toHaveBeenCalledTimes(2);
+  expect(mocks.removeMessage).toHaveBeenCalledTimes(2);
+  expect(mocks.release).toHaveBeenCalledTimes(1);
+  expect(mocks.notify).not.toHaveBeenCalled();
+});
+
+it("returns the saved voice reply when push delivery fails without refunding it", async () => {
+  mocks.notify.mockRejectedValueOnce(new Error("FCM unavailable"));
+  expect((await send()).statusCode).toBe(200);
+  expect(mocks.release).not.toHaveBeenCalled();
+  expect(mocks.remove).not.toHaveBeenCalled();
+  expect(mocks.removeMessage).not.toHaveBeenCalled();
 });
 async function send() {
   const app = Fastify();

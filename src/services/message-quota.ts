@@ -52,22 +52,21 @@ export async function consumeMessageQuota(userId: string): Promise<MessageQuotaO
     };
   }
 
-  const claim = await UserModel.updateOne(
+  const claim = await UserModel.findOneAndUpdate(
     {
       _id: userId,
       $expr: { $lt: [{ $ifNull: ["$freeMessagesUsed", 0] }, env.FREE_MESSAGE_LIMIT] }
     },
     // Legacy accounts may predate this field. Normalize and increment in one
     // atomic update so the display and enforcement both treat missing as zero.
-    [{ $set: { freeMessagesUsed: { $add: [{ $ifNull: ["$freeMessagesUsed", 0] }, 1] } } }]
-  );
-  if (!claim.modifiedCount) {
+    [{ $set: { freeMessagesUsed: { $add: [{ $ifNull: ["$freeMessagesUsed", 0] }, 1] } } }],
+    { new: true, projection: { freeMessagesUsed: 1 } }
+  ).lean<{ freeMessagesUsed: number } | null>();
+  if (!claim) {
     throw AppError.messageLimitReached(env.FREE_MESSAGE_LIMIT);
   }
 
-  const freeUsed = (await UserModel.findById(userId)
-    .select("freeMessagesUsed")
-    .lean<{ freeMessagesUsed?: number } | null>())?.freeMessagesUsed ?? env.FREE_MESSAGE_LIMIT;
+  const freeUsed = claim.freeMessagesUsed;
 
   return {
     premium: false,
