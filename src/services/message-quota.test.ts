@@ -78,3 +78,14 @@ it("keeps the age restriction even when message limits are disabled", async () =
   await expect(quota.consumeMessageQuota("user-1")).rejects.toMatchObject({ code: "AGE_RESTRICTED" });
   expect(mocks.update).not.toHaveBeenCalled();
 });
+
+it("allows the tenth free message and reports zero remaining", async () => {
+  mocks.find.mockResolvedValueOnce({}).mockResolvedValueOnce({ freeMessagesUsed: 10 });
+  await expect(quota.consumeMessageQuota("user-1")).resolves.toMatchObject({ premium: false, freeUsed: 10, freeRemaining: 0 });
+});
+
+it("rejects the next message without sending an AI fallback", async () => {
+  mocks.update.mockResolvedValue({ modifiedCount: 0 });
+  await expect(quota.consumeMessageQuota("user-1")).rejects.toMatchObject({ code: "MESSAGE_LIMIT_REACHED", statusCode: 402 });
+  expect(mocks.update).toHaveBeenCalledTimes(1);
+});

@@ -17,7 +17,7 @@ The backend now includes the foundation plus the first app-facing API surface:
 - Razorpay subscription checkout for the monthly Eva Premium plan
 - Backend safety guardrails for explicit/unsafe AI content and an authenticated report endpoint
 - Proactive daily companion messages: users silent for `PROACTIVE_INACTIVITY_HOURS` get one AI-written check-in per day, stored in the chat and delivered as an FCM push
-- Free message quota is temporarily disabled by default (`MESSAGE_LIMIT_ENABLED=false`). Set it to `true` to enforce `FREE_MESSAGE_LIMIT` for text and voice and restore the automatic paywall. Disabled limits return `freeRemaining: null` and do not consume quota or grant premium entitlement.
+- Each account gets 10 free user messages across all companions (text and voice share the same allowance). `MESSAGE_LIMIT_ENABLED=true` enforces `FREE_MESSAGE_LIMIT=10` on the server; verified active Premium accounts bypass the quota. Failed AI replies restore their reserved slot. Setting the flag to `false` is an explicit development override, not a Premium entitlement.
 - Dual payment providers: Razorpay checkout plus Google Play Billing purchases verified through the Play Developer API
 - Age gate: users share their date of birth once; known minors are blocked from chatting (`AGE_RESTRICTED`, minimum age via `MINIMUM_USER_AGE`). Raw DOB is stored on the user record only, never sent to the AI prompt
 - Editable profile: PUT /api/v1/profile updates display name, preferred name, occupation and date of birth

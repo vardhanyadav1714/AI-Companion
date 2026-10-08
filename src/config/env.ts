@@ -128,7 +128,7 @@ const envSchema = z.object({
   SUBSCRIPTIONS_SERVICE_URL: z.string().default(""),
   SUBSCRIPTIONS_SERVICE_API_KEY: z.string().default(""),
 
-  MESSAGE_LIMIT_ENABLED: z.string().default("false").transform((value) => value.toLowerCase() === "true"),
+  MESSAGE_LIMIT_ENABLED: z.string().default("true").transform((value) => value.toLowerCase() === "true"),
   FREE_MESSAGE_LIMIT: z.coerce.number().int().min(0).default(10),
   MINIMUM_USER_AGE: z.coerce.number().int().min(13).max(99).default(18),
 
