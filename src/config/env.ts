@@ -45,6 +45,10 @@ const envSchema = z.object({
   JWT_REFRESH_TOKEN_TTL: z.string().default("30d"),
   ACCOUNT_DELETION_TOKEN_TTL: z.string().default("10m"),
 
+  EMAIL_PROVIDER: z.enum(["resend", "brevo"]).default("resend"),
+  BREVO_API_KEY: z.string().trim().default(""),
+  BREVO_FROM_EMAIL: z.preprocess(blankAsUndefined, z.string().trim().email().optional()),
+  BREVO_FROM_NAME: z.string().trim().min(1).default("Eva"),
   RESEND_API_KEY: z.string().optional().default(""),
   RESEND_FROM_EMAIL: z.string().optional().default(""),
   PLAY_STORE_TEST_LOGIN_ENABLED: z

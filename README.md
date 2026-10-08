@@ -7,7 +7,7 @@ Backend API foundation for Meri GF, an AI companion website.
 The backend now includes the foundation plus the first app-facing API surface:
 
 - TypeScript/Fastify server with MongoDB health checks
-- Email confirmation codes sent through Resend
+- Email confirmation codes sent through Brevo or Resend
 - Google OAuth for the Android app deep link flow
 - JWT-style access/refresh tokens signed with `JWT_SECRET`
 - Authenticated profile, conversation, and message routes
@@ -298,7 +298,19 @@ For Play Store app access instructions, use:
 - Email: `vardhanyadav01001@gmail.com`
 - OTP: `123456`
 
-The backend still creates a normal 10-minute email-code record for this test account, but skips Resend for it. All other email logins continue using random 6-digit OTPs sent through Resend.
+The backend still creates a normal 10-minute email-code record for this test account, but skips email delivery for it. All other email logins continue using random 6-digit OTPs sent through the configured provider.
+
+### Email Provider
+
+Set `EMAIL_PROVIDER=brevo`, `BREVO_API_KEY`, `BREVO_FROM_EMAIL`, and
+`BREVO_FROM_NAME=Eva` on the core API only. Authenticate the sender domain and
+activate the sender in Brevo before switching. These settings cover login codes,
+account-deletion codes, and payment confirmations; no mobile rebuild is needed.
+Keep `RESEND_API_KEY` and `RESEND_FROM_EMAIL` for rollback by setting
+`EMAIL_PROVIDER=resend` and redeploying. Resend remains the default when the
+provider setting is absent. Provider errors and timeouts do not automatically
+retry through another provider, which could send duplicate or delayed codes.
+Never store provider keys in the web frontend or Android app.
 
 ## Push Notification Configuration
 

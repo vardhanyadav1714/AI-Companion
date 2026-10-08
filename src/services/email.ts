@@ -7,44 +7,55 @@ type SendEmailCodeOptions = {
   intro?: string;
 };
 
+type EmailMessage = { to: string; subject: string; html: string; text?: string };
+
+async function sendTransactionalEmail(message: EmailMessage, logger?: FastifyBaseLogger): Promise<void> {
+  const brevo = env.EMAIL_PROVIDER === "brevo";
+  const key = brevo ? env.BREVO_API_KEY : env.RESEND_API_KEY;
+  const from = brevo ? env.BREVO_FROM_EMAIL : env.RESEND_FROM_EMAIL;
+  if (!key || !from) {
+    if (env.NODE_ENV === "production") throw new Error(`${env.EMAIL_PROVIDER} email is not configured`);
+    logger?.warn({ provider: env.EMAIL_PROVIDER }, "Email is not configured; message was not sent");
+    return;
+  }
+
+  const response = await fetch(brevo ? "https://api.brevo.com/v3/smtp/email" : "https://api.resend.com/emails", {
+    method: "POST",
+    headers: brevo
+      ? { "api-key": key, "Content-Type": "application/json", Accept: "application/json" }
+      : { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+    signal: AbortSignal.timeout(15_000),
+    body: JSON.stringify(brevo ? {
+      sender: { name: env.BREVO_FROM_NAME, email: from },
+      to: [{ email: message.to }],
+      subject: message.subject,
+      htmlContent: message.html,
+      ...(message.text ? { textContent: message.text } : {})
+    } : { from, ...message })
+  });
+
+  // Provider bodies can echo recipient details or codes. Never log them or
+  // retry through another provider after an ambiguous send timeout.
+  if (!response.ok) {
+    logger?.error({ provider: env.EMAIL_PROVIDER, statusCode: response.status }, "Email send failed");
+    throw new Error(`Could not send email (${env.EMAIL_PROVIDER}, HTTP ${response.status})`);
+  }
+}
+
 export async function sendEmailCode(
   email: string,
   code: string,
   logger: FastifyBaseLogger,
   options: SendEmailCodeOptions = {}
 ): Promise<void> {
-  if (!env.RESEND_API_KEY || !env.RESEND_FROM_EMAIL) {
-    if (env.NODE_ENV === "production") {
-      throw new Error("Resend is not configured");
-    }
-    logger.warn({ email }, "Resend is not configured; email code was not sent");
-    return;
-  }
-
   const subject = options.subject ?? "Your Eva confirmation code";
   const intro = options.intro ?? "Your Eva confirmation code is";
 
-  const response = await fetch("https://api.resend.com/emails", {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${env.RESEND_API_KEY}`,
-      "Content-Type": "application/json"
-    },
-    signal: AbortSignal.timeout(15_000),
-    body: JSON.stringify({
-      from: env.RESEND_FROM_EMAIL,
-      to: email,
-      subject,
-      text: `${intro} ${code}. It expires in 10 minutes.`,
-      html: `<p>${escapeHtml(intro)} <strong>${code}</strong>.</p><p>It expires in 10 minutes.</p>`
-    })
-  });
-
-  if (!response.ok) {
-    const body = await response.text();
-    logger.error({ statusCode: response.status, body }, "Resend email send failed");
-    throw new Error("Could not send confirmation email");
-  }
+  await sendTransactionalEmail({
+    to: email, subject,
+    text: `${intro} ${code}. It expires in 10 minutes.`,
+    html: `<p>${escapeHtml(intro)} <strong>${escapeHtml(code)}</strong>.</p><p>It expires in 10 minutes.</p>`
+  }, logger);
 }
 
 function escapeHtml(value: string): string {
@@ -73,13 +84,6 @@ export async function sendPaymentSuccessEmail(
   email: string,
   details: PaymentSuccessEmailInput
 ): Promise<void> {
-  if (!env.RESEND_API_KEY || !env.RESEND_FROM_EMAIL) {
-    if (env.NODE_ENV === "production") {
-      throw new Error("Resend is not configured");
-    }
-    return;
-  }
-
   const providerLabel = details.provider === "google_play" ? "Google Play" : "Razorpay";
   const amountLabel =
     details.amount > 0 ? `${details.currency} ${(details.amount / 100).toFixed(2)}` : "your plan";
@@ -105,23 +109,5 @@ export async function sendPaymentSuccessEmail(
       </p>
     </div>`;
 
-  const response = await fetch("https://api.resend.com/emails", {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${env.RESEND_API_KEY}`,
-      "Content-Type": "application/json"
-    },
-    signal: AbortSignal.timeout(15_000),
-    body: JSON.stringify({
-      from: env.RESEND_FROM_EMAIL,
-      to: email,
-      subject,
-      html
-    })
-  });
-
-  if (!response.ok) {
-    const body = await response.text();
-    throw new Error(`Resend payment email failed (${response.status}): ${body.slice(0, 200)}`);
-  }
+  await sendTransactionalEmail({ to: email, subject, html });
 }
