@@ -377,3 +377,42 @@ volume and arrange encrypted off-server backups; a persistent Docker volume
 protects against container replacement, not host disk failure. Image upload and
 historical voice playback UI are separate client features; existing static
 companion pictures and Google-hosted profile pictures are not migrated automatically.
+
+## City Search And Onboarding
+
+Authenticated `GET /api/v1/places?q=Meerut` returns at most eight canonical city
+suggestions with stable GeoNames IDs, country codes and supported Indian billing
+states. Search uses a bundled prefix index, not a paid API or a MongoDB collection.
+Queries are limited to 2-80 characters and 60 requests per minute per client IP.
+There is no external per-request charge, but hosting resources and abuse limits
+still apply.
+
+Onboarding submits `currentPlaceId` and the explicit `useLocationForBilling`
+checkbox through `PUT /api/v1/profile`. The backend resolves the ID itself and
+stores the current location in `user_profile_metadata`. Shared memory identifies
+it as the current city, never the birthplace. Billing details remain separate:
+only a supported Indian state and an enabled checkbox update the billing address.
+Existing users and profile updates without a city remain compatible.
+
+`GET /api/v1/profile/billing-address` and `PUT /api/v1/profile/billing-address`
+read/write only the authenticated account. Android retains a device cache and
+restores the confirmed account state at sign-in. The website and Android signup
+forms debounce search by 300 ms and discard cancelled/stale requests.
+
+The bundled snapshot contains 69,780 places, including 6,538 in India, derived
+from GeoNames `cities5000` and `admin1CodesASCII`. It covers cities above 5,000
+population and administrative capitals, not every village or street address.
+Attribution and license are in `src/data/GEONAMES-LICENSE.txt`; both clients show
+GeoNames attribution. No new API key, Redis service or MongoDB database is needed.
+
+To refresh, download and extract the GeoNames `cities5000.zip` and
+`admin1CodesASCII.txt` exports into a temporary directory, then run:
+
+```powershell
+node scripts/import-places.mjs C:\path\to\geonames-exports
+npm.cmd run build
+```
+
+Update the snapshot date in the license notice, review state mappings and run the
+city/profile tests before releasing. Backend and website deployment plus an
+Android rebuild are required for the new onboarding field.

@@ -124,7 +124,9 @@ function profileMemoryText(profile: Record<string, unknown>): string {
   return [
     profile.preferredName ? `User prefers to be called ${profile.preferredName}.` : "",
     profile.occupation ? `User occupation: ${profile.occupation}.` : "",
-    profile.dateOfBirth instanceof Date ? `User birthday: ${profile.dateOfBirth.toISOString().slice(0, 10)}.` : ""
+    profile.dateOfBirth instanceof Date ? `User birthday: ${profile.dateOfBirth.toISOString().slice(0, 10)}.` : "",
+    (profile.currentLocation as { label?: string } | undefined)?.label
+      ? `User currently lives in ${(profile.currentLocation as { label: string }).label}. This is not their birthplace.` : ""
   ].filter(Boolean).join(" ");
 }
 

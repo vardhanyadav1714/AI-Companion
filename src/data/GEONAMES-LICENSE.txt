@@ -1,0 +1,9 @@
+City suggestions are derived from GeoNames cities5000 and admin1CodesASCII exports.
+Source: https://download.geonames.org/export/dump/
+Attribution: GeoNames, https://www.geonames.org/
+License: Creative Commons Attribution 4.0 International
+https://creativecommons.org/licenses/by/4.0/
+Snapshot imported: 2026-10-09.
+Changes: reduced fields, English labels, selected alternate names and population sorting.
+Data is supplied as-is, without warranties of accuracy or completeness.
+Coverage: cities above 5,000 population and administrative capitals; not every village or street address.

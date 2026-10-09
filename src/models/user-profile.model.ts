@@ -4,6 +4,15 @@ const schema = new mongoose.Schema({
   userId: { type: mongoose.Schema.Types.ObjectId, required: true, unique: true, ref: "User" },
   preferredName: { type: String, default: "" },
   occupation: { type: String, default: "" },
+  billingCountryCode: String,
+  billingAdministrativeArea: String,
+  currentLocation: {
+    placeId: String,
+    label: String,
+    city: String,
+    state: String,
+    countryCode: String
+  },
   dateOfBirth: Date,
   onboardingCompletedAt: Date,
   memorySyncedAt: Date,
