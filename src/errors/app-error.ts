@@ -7,6 +7,7 @@ export type ErrorCode =
   | "AGE_RESTRICTED"
   | "NOT_FOUND"
   | "RATE_LIMITED"
+  | "REPLY_IN_PROGRESS"
   | "INTERNAL_SERVER_ERROR"
   | "SERVICE_UNAVAILABLE";
 

@@ -16,6 +16,7 @@ import { success } from "../utils/api-response.js";
 import { serializeMessage, type MessageLike } from "../utils/message-response.js";
 import { getPrivateMediaReference } from "../services/media-storage.js";
 import { notifyCompanionReply } from "../services/reply-notifications.js";
+import { claimChatRequest, completeChatRequest } from "../services/chat-request.js";
 
 type ConversationLike = {
   _id: { toString(): string };
@@ -34,6 +35,7 @@ const conversationCreateSchema = z.object({
 });
 
 const messageCreateSchema = z.object({
+  requestId: z.string().uuid().optional(),
   mediaId: z.string().regex(/^[a-f0-9]{24}$/i).optional(),
   content: z.string().trim().min(1).max(4000),
   role: z.literal("user").optional().default("user"),
@@ -105,6 +107,9 @@ export async function registerConversationRoutes(app: FastifyInstance): Promise<
       );
     }
     const companionId = conversation.companionId;
+    const claim = await claimChatRequest(authed.auth.userId, body.requestId, { conversationId, content: body.content,
+      companionId, personalityMode: body.personalityMode, mediaId: body.mediaId });
+    if (claim?.response) return success(claim.response);
     const attachment = body.mediaId ? await getPrivateMediaReference(authed.auth.userId, body.mediaId) : undefined;
     if (attachment && !attachment.mimeType.startsWith("image/")) throw AppError.badRequest("Only image attachments are supported");
     const useMemory = !contentViolatesGuardrails(body.content);
@@ -192,6 +197,7 @@ export async function registerConversationRoutes(app: FastifyInstance): Promise<
       reply,
       usage
     };
+    await completeChatRequest(claim?.id, response).catch((err: unknown) => request.log.error({ err }, "Could not save chat retry response"));
     await Promise.resolve().then(() => notifyCompanionReply({ userId: authed.auth.userId, conversationId, companionId,
       messageId: assistantMessage._id.toString(), content: reply }, request.log))
       .catch((err: unknown) => request.log.error({ err }, "Could not notify user after saved reply"));

@@ -5,6 +5,7 @@ import { ConversationModel } from "../models/conversation.model.js";
 import { DeviceTokenModel } from "../models/device-token.model.js";
 import { EmailCodeModel } from "../models/email-code.model.js";
 import { MessageModel } from "../models/message.model.js";
+import { ChatRequestModel } from "../models/chat-request.model.js";
 import { MobileAuthCodeModel } from "../models/mobile-auth-code.model.js";
 import { ReportModel } from "../models/report.model.js";
 import { SubscriptionModel } from "../models/subscription.model.js";
@@ -76,6 +77,7 @@ export async function deleteAccountData(
   ]);
 
   await UserProfileModel.deleteMany({ userId });
+  await ChatRequestModel.deleteMany({ userId });
   const userResult = await UserModel.deleteOne({ _id: userId });
 
   logger?.info(

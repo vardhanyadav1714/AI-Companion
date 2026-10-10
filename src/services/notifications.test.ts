@@ -29,9 +29,17 @@ it("reports missing Firebase credentials rather than claiming a push was sent", 
 it("includes notification and data payloads for background display and chat navigation", async () => {
   await notifications.sendPushToUser("owner", { title: "Eva", body: "Hello" }, { conversationId: "conversation" });
   expect(mocks.send).toHaveBeenCalledWith([expect.objectContaining({
-    notification: { title: "Eva", body: "Hello" }, data: { title: "Eva", body: "Hello", conversationId: "conversation" },
+    notification: { title: "Eva", body: "Hello" }, data: { title: "Eva", body: "Hello", conversationId: "conversation", recipientUserId: "owner" },
     android: { priority: "high", notification: { channelId: "eva_replies", icon: "ic_notification_eva", color: "#FF3BB4" } }
   })]);
+});
+it("uses data-only messages only for Android builds that registered action support", async () => {
+  mocks.devices.mockResolvedValue([{ token: "new-build", platform: "android", supportsNotificationActions: true }]);
+  await notifications.sendPushToUser("owner", { title: "Eva", body: "Hello" });
+  const payload = mocks.send.mock.calls[0]![0][0];
+  expect(payload).not.toHaveProperty("notification");
+  expect(payload.android).toEqual({ priority: "high" });
+  expect(payload.data.recipientUserId).toBe("owner");
 });
 it("preserves valid tokens when Firebase rejects the payload or credentials", async () => {
   mocks.send.mockResolvedValue({ successCount: 0, failureCount: 1, responses: [{ success: false, error: { code: "messaging/invalid-argument" } }] });

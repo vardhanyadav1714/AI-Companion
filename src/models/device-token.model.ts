@@ -22,6 +22,7 @@ const deviceTokenSchema = new Schema(
       default: "android",
       trim: true
     },
+    supportsNotificationActions: { type: Boolean, default: false },
     lastSeenAt: {
       type: Date,
       required: true,
@@ -41,6 +42,7 @@ export type DeviceTokenDocument = {
   token: string;
   platform: string;
   lastSeenAt: Date;
+  supportsNotificationActions?: boolean;
 };
 
 export const DeviceTokenModel =

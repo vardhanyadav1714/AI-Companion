@@ -10,6 +10,7 @@ const MAX_DEVICES_PER_USER = 10;
 
 const deviceRegisterSchema = z.object({
   token: z.string().trim().min(16).max(4096),
+  supportsNotificationActions: z.boolean().optional().default(false),
   platform: z.enum(["android", "ios"]).optional().default("android")
 });
 
@@ -24,6 +25,7 @@ export async function registerDeviceRoutes(app: FastifyInstance): Promise<void> 
         $set: {
           userId: authed.auth.userId,
           platform: body.platform,
+          supportsNotificationActions: body.supportsNotificationActions,
           lastSeenAt: new Date()
         }
       },

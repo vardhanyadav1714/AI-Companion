@@ -49,6 +49,7 @@ export async function sendPushToUser(
 
   const payloadData: Record<string, string> = {
     ...data,
+    recipientUserId: userId,
     title: notification.title,
     body: notification.body
   };
@@ -56,9 +57,11 @@ export async function sendPushToUser(
   const response = await messaging.sendEach(
     devices.map((device) => ({
       token: device.token,
-      notification,
+      ...(device.supportsNotificationActions && device.platform === "android" ? {} : { notification }),
       data: payloadData,
-      android: { priority: "high" as const, notification: { channelId: "eva_replies", icon: "ic_notification_eva", color: "#FF3BB4" } }
+      android: { priority: "high" as const, ...(device.supportsNotificationActions && device.platform === "android" ? {} : {
+        notification: { channelId: "eva_replies", icon: "ic_notification_eva", color: "#FF3BB4" }
+      }) }
     }))
   );
 
