@@ -7,7 +7,7 @@ vi.mock("../middleware/auth.js", () => ({ requireAuth: mocks.auth }));
 vi.mock("../services/subscriptions-client.js", () => ({
   subscriptionsServiceEnabled: mocks.enabled, subscriptionRequest: mocks.request, cacheEntitlement: mocks.cache
 }));
-vi.mock("../services/message-quota.js", () => ({ getQuotaOverview: async () => ({ premium: true, freeRemaining: null }) }));
+vi.mock("../services/message-quota.js", () => ({ ensureAdultUser: vi.fn().mockResolvedValue(undefined), getQuotaOverview: async () => ({ premium: true, freeRemaining: null }) }));
 vi.mock("../services/razorpay-subscriptions.js", () => ({ getPremiumPlan: () => ({ amount: 49900, currency: "INR", interval: "monthly" }) }));
 vi.mock("../services/google-play.js", () => ({ isAllowedPlayProduct: () => true, verifyPlaySubscription: vi.fn() }));
 

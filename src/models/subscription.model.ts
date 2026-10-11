@@ -28,9 +28,7 @@ const subscriptionSchema = new Schema(
     },
     providerSubscriptionId: {
       type: String,
-      trim: true,
-      index: true,
-      sparse: true
+      trim: true
     },
     planId: {
       type: String,

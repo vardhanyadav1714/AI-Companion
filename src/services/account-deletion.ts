@@ -14,6 +14,8 @@ import { UserProfileModel } from "../models/user-profile.model.js";
 import { companionPersonas } from "./companion-personas.js";
 import { deleteMemoriesForUser } from "./companion-memory.js";
 import { deleteMediaForUser } from "./media-storage.js";
+import { AuthSessionModel } from "../models/auth-session.model.js";
+import { UserOperationModel } from "../models/user-operation.model.js";
 
 export type AccountDeletionResult = {
   userId: string;
@@ -39,6 +41,12 @@ export async function deleteAccountData(
   const user = await UserModel.findById(userId).lean<UserDocument>();
   if (!user) {
     throw AppError.notFound("Account not found or already deleted");
+  }
+  // Disable new sessions and authenticated writes before cross-service cleanup.
+  await UserModel.updateOne({ _id: userId }, { $set: { deletionRequestedAt: new Date() } });
+  await AuthSessionModel.deleteMany({ userId });
+  if (await UserOperationModel.exists({ userId, expiresAt: { $gt: new Date() } })) {
+    throw AppError.serviceUnavailable("Your account is blocked for deletion. A previous request is finishing; please retry deletion in a few minutes.");
   }
 
   const companionIds = await companionIdsForUser(userId);
@@ -78,12 +86,12 @@ export async function deleteAccountData(
 
   await UserProfileModel.deleteMany({ userId });
   await ChatRequestModel.deleteMany({ userId });
+  await UserOperationModel.deleteMany({ userId });
   const userResult = await UserModel.deleteOne({ _id: userId });
 
   logger?.info(
     {
       userId,
-      email: user.email,
       conversations: conversationResult.deletedCount ?? 0,
       messages: messageResult.deletedCount ?? 0,
       memories: memoryResult.localDeleted,

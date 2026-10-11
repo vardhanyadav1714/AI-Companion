@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   synthesize: vi.fn(), history: vi.fn(), remove: vi.fn()
 }));
 vi.mock("../middleware/auth.js", () => ({ requireAuth: async () => ({ auth: { userId: "user-1", user: { name: "Vardhan" } } }) }));
+vi.mock("../services/voice-policy.js", () => ({ validateVoiceDuration: async () => 5, reserveVoiceAllowance: async () => {}, acquireVoiceLease: async () => async () => {} }));
 vi.mock("../models/conversation.model.js", () => ({
   ConversationModel: { findOne: () => ({ lean: async () => ({ companionId: "eva" }) }) }
 }));

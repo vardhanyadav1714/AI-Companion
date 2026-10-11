@@ -4,6 +4,7 @@ import { env } from "../config/index.js";
 
 import { AppError } from "../errors/app-error.js";
 import { requireAuth } from "../middleware/auth.js";
+import { ensureAdultUser } from "../services/message-quota.js";
 import { SubscriptionModel, type SubscriptionDocument } from "../models/subscription.model.js";
 import {
   isAllowedPlayProduct,
@@ -87,6 +88,7 @@ export async function registerSubscriptionRoutes(app: FastifyInstance): Promise<
 
   app.post("/checkout", async (request: FastifyRequest) => {
     const authed = await requireAuth(request);
+    await ensureAdultUser(authed.auth.userId);
     const body = checkoutSchema.parse(request.body ?? {});
     if (subscriptionsServiceEnabled()) {
       const checkout = await subscriptionRequest<{ checkoutUrl: string; keyId: string; subscription: Entitlement }>("/subscriptions/checkout/razorpay", {

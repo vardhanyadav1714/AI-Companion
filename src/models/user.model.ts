@@ -51,7 +51,8 @@ const userSchema = new Schema(
     },
     dateOfBirth: {
       type: Date
-    }
+    },
+    deletionRequestedAt: Date
   },
   {
     timestamps: true
@@ -70,6 +71,7 @@ export type UserDocument = {
   lastProactiveAt?: Date | null;
   freeMessagesUsed?: number;
   dateOfBirth?: Date | null;
+  deletionRequestedAt?: Date | null;
 };
 
 export const UserModel =

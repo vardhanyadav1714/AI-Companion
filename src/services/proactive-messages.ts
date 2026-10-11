@@ -22,6 +22,7 @@ import {
 } from "./companion-personas.js";
 import { buildNearestLanguageInstruction, inferResponseLanguage } from "./companion-prompt.js";
 import { sendPushToUser, pushErrorCode } from "./notifications.js";
+import { beginUserOperation, finishUserOperation } from "./user-operation.js";
 
 export const PROACTIVE_MESSAGE_KIND = "proactive";
 
@@ -47,6 +48,7 @@ type UserLike = {
   name: string;
   preferredName?: string | null;
   lastProactiveAt?: Date | null;
+  deletionRequestedAt?: Date | null;
 };
 
 export type ProactiveEligibilityInput = {
@@ -144,7 +146,7 @@ async function sendProactiveMessageToUser(
   logger: FastifyBaseLogger
 ): Promise<"sent" | "failed" | "skipped"> {
   const user = await UserModel.findById(userId).lean<UserLike | null>();
-  if (!user) return "skipped";
+  if (!user || user.deletionRequestedAt) return "skipped";
 
   const conversation = await ConversationModel.findOne({ userId })
     .sort({ lastMessageAt: -1 })
@@ -169,6 +171,7 @@ async function sendProactiveMessageToUser(
   const claim = await UserModel.updateOne(
     {
       _id: userId,
+      deletionRequestedAt: { $exists: false },
       $or: [
         { lastProactiveAt: { $exists: false } },
         { lastProactiveAt: null },
@@ -179,6 +182,7 @@ async function sendProactiveMessageToUser(
   );
   if (!claim.modifiedCount) return "skipped";
 
+  const operationId = await beginUserOperation(userId);
   try {
     const companion = getCompanionPersona(conversation.companionId);
     const replyStyle = getCompanionReplyStyle(readReplyStyleId(conversation));
@@ -266,6 +270,8 @@ async function sendProactiveMessageToUser(
       "Proactive message generation failed after daily slot was claimed"
     );
     return "failed";
+  } finally {
+    await finishUserOperation(operationId);
   }
 }
 

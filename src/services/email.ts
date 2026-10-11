@@ -1,6 +1,7 @@
 import type { FastifyBaseLogger } from "fastify";
 
 import { env } from "../config/index.js";
+import { reserveSecurityBudget } from "./auth-codes.js";
 
 type SendEmailCodeOptions = {
   subject?: string;
@@ -19,6 +20,9 @@ async function sendTransactionalEmail(message: EmailMessage, logger?: FastifyBas
     return;
   }
 
+  const day = new Date().toISOString().slice(0, 10);
+  await reserveSecurityBudget(`email-send:${env.EMAIL_PROVIDER}:${day}`, env.EMAIL_DAILY_SEND_LIMIT,
+    new Date(Date.parse(`${day}T00:00:00Z`) + 86400_000));
   const response = await fetch(brevo ? "https://api.brevo.com/v3/smtp/email" : "https://api.resend.com/emails", {
     method: "POST",
     headers: brevo

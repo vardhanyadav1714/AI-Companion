@@ -3,6 +3,7 @@ import { beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { AppError } from "../errors/app-error.js";
 const mocks = vi.hoisted(() => ({ save: vi.fn(), remove: vi.fn(), removeMessage: vi.fn(), create: vi.fn(), release: vi.fn(), notify: vi.fn(), consume: vi.fn(), transcribe: vi.fn() }));
 vi.mock("../services/reply-notifications.js", () => ({ notifyCompanionReply: mocks.notify }));
+vi.mock("../services/voice-policy.js", () => ({ validateVoiceDuration: async () => 5, reserveVoiceAllowance: async () => {}, acquireVoiceLease: async () => async () => {} }));
 vi.mock("../middleware/auth.js", () => ({ requireAuth: async () => ({ auth: { userId: "owner", user: { name: "Tester" } } }) }));
 vi.mock("../models/conversation.model.js", () => ({ ConversationModel: { findOne: () => ({ lean: async () => ({ companionId: "eva" }) }), findByIdAndUpdate: async () => {} } }));
 vi.mock("../models/message.model.js", () => ({ MessageModel: { find: () => ({ sort: () => ({ limit: () => ({ lean: async () => [] }) }) }), create: mocks.create, deleteOne: () => ({ exec: mocks.removeMessage }) } }));

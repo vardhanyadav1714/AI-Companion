@@ -15,7 +15,8 @@ import {
   verifyGoogleIdToken,
   verifyOAuthState
 } from "../services/google-auth.js";
-import { issueAccessToken, issueRefreshToken, verifyRefreshToken } from "../services/tokens.js";
+import { createAuthSession, rotateAuthSession, revokeAuthSessions } from "../services/auth-sessions.js";
+import { consumeEmailCode, reserveEmailCode } from "../services/auth-codes.js";
 import {
   findOrCreateEmailUser,
   findOrCreateGoogleUser,
@@ -53,22 +54,11 @@ const signInCodeFilter = (email: string) => ({
 });
 
 export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
-  app.post("/email/start", async (request) => {
+  app.post("/email/start", { config: { rateLimit: { max: 5, timeWindow: "1 minute", keyGenerator: (r: FastifyRequest) => r.ip } } }, async (request) => {
     const body = emailStartSchema.parse(request.body);
     const email = body.email.trim().toLowerCase();
 
-    // Per-email cooldown so codes cannot be minted in a burst to amortize
-    // the per-code attempt cap into a brute-force window.
-    const latestCode = await EmailCodeModel.findOne({ email })
-      .sort({ createdAt: -1 })
-      .lean<{ createdAt: Date } | null>();
-    if (latestCode && Date.now() - latestCode.createdAt.getTime() < OTP_REQUEST_COOLDOWN_MS) {
-      throw new AppError(
-        "Please wait a moment before requesting another code",
-        "RATE_LIMITED",
-        429
-      );
-    }
+    await reserveEmailCode(email);
 
     const isPlayStoreTestLogin = isPlayStoreTestEmail(email);
     const code =
@@ -97,31 +87,13 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
     });
   });
 
-  app.post("/email/verify", async (request) => {
+  app.post("/email/verify", { config: { rateLimit: { max: 20, timeWindow: "1 minute", keyGenerator: (r: FastifyRequest) => r.ip } } }, async (request) => {
     const body = emailVerifySchema.parse(request.body);
     const email = body.email.trim().toLowerCase();
-    const codeRecord = await EmailCodeModel.findOne({
-      ...signInCodeFilter(email),
-      expiresAt: { $gt: new Date() }
-    }).sort({ createdAt: -1 });
-
-    if (!codeRecord) {
-      throw AppError.badRequest("Confirmation code expired or was not requested");
-    }
-    if (codeRecord.attempts >= 5) {
-      throw AppError.badRequest("Too many confirmation attempts");
-    }
-    if (codeRecord.codeHash !== hashSecret(email, body.code)) {
-      codeRecord.attempts += 1;
-      await codeRecord.save();
-      throw AppError.badRequest("Confirmation code is incorrect");
-    }
-
-    codeRecord.consumedAt = new Date();
-    await codeRecord.save();
+    const codeRecord = await consumeEmailCode(email, body.code, "sign_in");
 
     const user = await findOrCreateEmailUser(email, codeRecord.name ?? undefined);
-    return success(issueSession(user));
+    return success(await issueSession(user));
   });
 
   app.get("/google/start", async (request, reply) => {
@@ -129,7 +101,7 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
       typeof request.query === "object" && request.query !== null && "redirectUri" in request.query
         ? String(request.query.redirectUri)
         : "";
-    if (!redirectUri.startsWith("ai-companion://auth/google")) {
+    if (redirectUri !== "ai-companion://auth/google") {
       throw AppError.badRequest("A valid mobile redirectUri is required");
     }
     return reply.redirect(buildGoogleOAuthUrl(request, redirectUri));
@@ -161,22 +133,20 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
   app.post("/google/mobile/exchange", async (request) => {
     const body = googleExchangeSchema.parse(request.body);
     const codeHash = hashSecret("mobile-auth", body.code);
-    const mobileCode = await MobileAuthCodeModel.findOne({
+    const mobileCode = await MobileAuthCodeModel.findOneAndUpdate({
       codeHash,
       consumedAt: { $exists: false },
       expiresAt: { $gt: new Date() }
-    });
+    }, { $set: { consumedAt: new Date() } }, { new: true });
     if (!mobileCode) {
       throw AppError.badRequest("Google sign-in code expired");
     }
-    mobileCode.consumedAt = new Date();
-    await mobileCode.save();
 
     const user = await UserModel.findById(mobileCode.userId).lean<UserLike>();
     if (!user) {
       throw new AppError("User not found", "AUTHENTICATION_REQUIRED", 401);
     }
-    return success(issueSession(user));
+    return success(await issueSession(user));
   });
 
   app.post("/google", async (request) => {
@@ -188,17 +158,23 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
       avatarUrl: profile.picture,
       googleSub: profile.sub
     });
-    return success(issueSession(user));
+    return success(await issueSession(user));
   });
 
   app.post("/refresh", async (request) => {
     const body = refreshSchema.parse(request.body);
-    const payload = verifyRefreshToken(body.refreshToken);
-    const user = await UserModel.findById(payload.sub).lean<UserLike>();
-    if (!user) {
-      throw new AppError("User not found", "AUTHENTICATION_REQUIRED", 401);
-    }
-    return success(issueSession(user));
+    return success(await rotateAuthSession(body.refreshToken));
+  });
+
+  app.post("/logout", async request => {
+    const authed = await requireAuth(request);
+    await revokeAuthSessions(authed.auth.userId, authed.auth.sessionId);
+    return success({ signedOut: true });
+  });
+  app.post("/logout-all", async request => {
+    const authed = await requireAuth(request);
+    await revokeAuthSessions(authed.auth.userId);
+    return success({ signedOut: true });
   });
 
   app.get("/me", async (request: FastifyRequest) => {
@@ -207,14 +183,7 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
   });
 }
 
-function issueSession(user: UserLike) {
-  const userId = user._id.toString();
-  return {
-    accessToken: issueAccessToken(userId),
-    refreshToken: issueRefreshToken(userId),
-    user: serializeUser(user)
-  };
-}
+const issueSession = createAuthSession;
 
 async function createMobileAuthCode(user: UserLike): Promise<string> {
   const code = randomBytes(32).toString("base64url");
@@ -242,7 +211,6 @@ function isPlayStoreTestEmail(email: string): boolean {
   );
 }
 
-const OTP_REQUEST_COOLDOWN_MS = 45_000;
 
 function redirectMobileError(reply: FastifyReply, message: string): FastifyReply {
   const redirectUrl = new URL("ai-companion://auth/google");

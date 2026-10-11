@@ -6,6 +6,8 @@ import { env } from "./config/index.js";
 import { registerErrorHandler } from "./middleware/error-handler.js";
 import { registerSecurityPlugins } from "./plugins/security.js";
 import { registerRoutes } from "./routes/index.js";
+import type { AuthenticatedRequest } from "./middleware/auth.js";
+import { finishUserOperation } from "./services/user-operation.js";
 
 export async function buildApp(): Promise<FastifyInstance> {
   const app = Fastify({
@@ -32,6 +34,10 @@ export async function buildApp(): Promise<FastifyInstance> {
   });
 
   registerErrorHandler(app);
+  app.addHook("onResponse", async request => {
+    const id = (request as AuthenticatedRequest).authOperationId;
+    if (id) await finishUserOperation(id).catch(error => request.log.error({ err: error }, "Could not release user operation"));
+  });
   await registerSecurityPlugins(app);
   await registerRoutes(app);
 

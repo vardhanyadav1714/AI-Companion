@@ -101,15 +101,15 @@ export async function isPremiumActive(userId: string): Promise<boolean> {
 }
 
 /**
- * Hard gate for known minors. A missing date of birth is not treated as
- * under-age; the app prompts for it instead.
+ * Client onboarding is not an authorization boundary.
  */
 export async function ensureAdultUser(userId: string): Promise<void> {
   const user = await UserModel.findById(userId)
     .select("dateOfBirth")
     .lean<{ dateOfBirth?: Date | null } | null>();
   const dateOfBirth = user?.dateOfBirth;
-  if (!dateOfBirth) return;
+  if (!dateOfBirth) throw new AppError("Complete your birthday before chatting or subscribing.", "ONBOARDING_REQUIRED", 403);
+  if (!Number.isFinite(new Date(dateOfBirth).getTime())) throw AppError.ageRestricted(env.MINIMUM_USER_AGE);
 
   if (ageFromDate(new Date(dateOfBirth)) < env.MINIMUM_USER_AGE) {
     throw AppError.ageRestricted(env.MINIMUM_USER_AGE);

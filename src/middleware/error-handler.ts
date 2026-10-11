@@ -57,6 +57,13 @@ function handleError(error: unknown, request: FastifyRequest, reply: FastifyRepl
     );
   }
 
+  if (typeof error === "object" && error !== null && "statusCode" in error) {
+    const status = Number(error.statusCode);
+    if (status === 429) return reply.status(429).send(failure("RATE_LIMITED", "Too many requests. Please try again shortly."));
+    if (status === 413) return reply.status(413).send(failure("BAD_REQUEST", "The uploaded content is too large."));
+    if ("code" in error && typeof error.code === "string" && error.code.startsWith("FST_ERR_") && status >= 400 && status < 500) return reply.status(status).send(failure("BAD_REQUEST", "Request could not be accepted."));
+  }
+
   request.log.error(
     {
       err: error

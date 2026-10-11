@@ -22,7 +22,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   env.MESSAGE_LIMIT_ENABLED = true;
   mocks.entitlement.mockResolvedValue({ active: false });
-  mocks.find.mockResolvedValue({});
+  mocks.find.mockResolvedValue({ dateOfBirth: new Date("2000-01-01") });
   mocks.update.mockResolvedValue({ modifiedCount: 1 });
   mocks.claim.mockReturnValue({ lean: mocks.claimResult });
   mocks.claimResult.mockResolvedValue({ freeMessagesUsed: 1 });
@@ -33,7 +33,7 @@ it("treats a legacy missing counter as zero in the quota display", async () => {
 });
 
 it("claims with the same null-safe counter in the condition and atomic increment", async () => {
-  mocks.find.mockResolvedValueOnce({}).mockResolvedValueOnce({ freeMessagesUsed: 1 });
+  mocks.find.mockResolvedValueOnce({ dateOfBirth: new Date("2000-01-01") }).mockResolvedValueOnce({ freeMessagesUsed: 1 });
   await expect(quota.consumeMessageQuota("user-1")).resolves.toMatchObject({ freeUsed: 1, freeRemaining: 9 });
   expect(mocks.claim).toHaveBeenCalledWith(
     { _id: "user-1", $expr: { $lt: [{ $ifNull: ["$freeMessagesUsed", 0] }, 10] } },
@@ -61,7 +61,7 @@ it("only decrements a positive counter when refunding a failed free reply", asyn
 
 it("allows chat without charging quota or checking billing when limits are disabled", async () => {
   env.MESSAGE_LIMIT_ENABLED = false;
-  mocks.find.mockResolvedValue({ freeMessagesUsed: 10 });
+  mocks.find.mockResolvedValue({ freeMessagesUsed: 10, dateOfBirth: new Date("2000-01-01") });
   const usage = await quota.consumeMessageQuota("user-1");
   expect(usage).toMatchObject({ premium: false, freeRemaining: null });
   await quota.releaseMessageQuota("user-1", usage);
@@ -80,6 +80,12 @@ it("keeps the age restriction even when message limits are disabled", async () =
   mocks.find.mockResolvedValue({ dateOfBirth: new Date() });
   await expect(quota.consumeMessageQuota("user-1")).rejects.toMatchObject({ code: "AGE_RESTRICTED" });
   expect(mocks.update).not.toHaveBeenCalled();
+});
+
+it("rejects chat before birthday onboarding has been completed", async () => {
+  mocks.find.mockResolvedValue({});
+  await expect(quota.consumeMessageQuota("user-1")).rejects.toMatchObject({ code: "ONBOARDING_REQUIRED", statusCode: 403 });
+  expect(mocks.claim).not.toHaveBeenCalled();
 });
 
 it("allows the tenth free message and reports zero remaining", async () => {

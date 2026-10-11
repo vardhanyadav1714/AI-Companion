@@ -17,6 +17,9 @@ import { success } from "../utils/api-response.js";
 import { decodeMedia, savePrivateMedia, deletePrivateMedia } from "../services/media-storage.js";
 import { serializeMessage, type MessageLike } from "../utils/message-response.js";
 import { notifyCompanionReply } from "../services/reply-notifications.js";
+import { validateVoiceDuration, reserveVoiceAllowance, acquireVoiceLease } from "../services/voice-policy.js";
+import { claimChatRequest, completeChatRequest } from "../services/chat-request.js";
+import { ChatRequestModel } from "../models/chat-request.model.js";
 
 type ConversationLike = {
   _id: { toString(): string };
@@ -24,6 +27,7 @@ type ConversationLike = {
 };
 
 const voiceChatSchema = z.object({
+  requestId: z.string().uuid().optional(),
   conversationId: z.string().trim().optional().default(""),
   companionId: z.string().trim().min(1).max(80).optional().default("eva"),
   personalityMode: z.string().trim().min(1).max(40).optional().default("natural"),
@@ -38,14 +42,23 @@ export async function registerVoiceRoutes(app: FastifyInstance): Promise<void> {
     const authed = await requireAuth(request);
     const body = voiceChatSchema.parse(request.body);
     if (!body.mimeType.startsWith("audio/")) throw AppError.badRequest("A voice message must contain audio");
-    decodeMedia(body.audioBase64, body.mimeType);
+    const bytes = decodeMedia(body.audioBase64, body.mimeType);
+    const duration = await validateVoiceDuration(bytes, body.mimeType);
     const replyStyle = getCompanionReplyStyle(body.personalityMode);
     const existingConversationId = body.conversationId
       ? await ensureConversation(authed.auth.userId, body.conversationId, body.companionId)
       : null;
     const companionId = getCompanionPersona(body.companionId).id;
+    const claim = await claimChatRequest(authed.auth.userId, body.requestId, { kind: "voice", ...body });
+    if (claim?.response) return claim.response;
+    let releaseLease: (() => Promise<void>) | undefined;
+    let speechStarted = false;
+    try {
+    releaseLease = await acquireVoiceLease(authed.auth.userId);
     const { conversationId, usage, reply, speech, media, userMessage, assistantMessage, transcription, useMemory } = await withMessageQuota(authed.auth.userId, request.log, async (usage, onRollback) => {
     // Reject exhausted accounts before making a billable speech request.
+    await reserveVoiceAllowance(authed.auth.userId, usage.premium, duration);
+    speechStarted = true;
     const transcription = await transcribeUserAudio(body.audioBase64, body.mimeType);
     const conversationId = existingConversationId ?? await createConversation(authed.auth.userId, body.companionId, replyStyle.id);
     const useMemory = !contentViolatesGuardrails(transcription.transcript);
@@ -145,7 +158,7 @@ export async function registerVoiceRoutes(app: FastifyInstance): Promise<void> {
       messageId: assistantMessage._id.toString(), content: reply }, request.log))
       .catch((err: unknown) => request.log.error({ err }, "Could not notify user after saved voice reply"));
 
-    return success({
+    const response = success({
       conversationId,
       transcript: transcription.transcript,
       transcriptLanguageCode: transcription.languageCode,
@@ -159,6 +172,15 @@ export async function registerVoiceRoutes(app: FastifyInstance): Promise<void> {
       assistantMessage: serializeMessage(assistantMessage.toObject() as MessageLike),
       usage
     });
+    await completeChatRequest(claim?.id, response);
+    return response;
+    } catch (error) {
+      // Pre-provider failures can retry safely. Ambiguous paid failures stay claimed.
+      if (!speechStarted && claim?.id) await ChatRequestModel.deleteOne({ _id: claim.id, userId: authed.auth.userId });
+      throw error;
+    } finally {
+      await releaseLease?.().catch((error: unknown) => request.log.error({ err: error }, "Could not release voice lease"));
+    }
   });
 }
 

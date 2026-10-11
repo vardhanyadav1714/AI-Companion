@@ -7,6 +7,7 @@ const config = vi.hoisted(() => ({
   BREVO_API_KEY: "brevo-test-key", BREVO_FROM_EMAIL: "eva@example.invalid", BREVO_FROM_NAME: "Eva"
 }));
 vi.mock("../config/index.js", () => ({ env: config }));
+vi.mock("./auth-codes.js", () => ({ reserveSecurityBudget: vi.fn().mockResolvedValue(undefined) }));
 import { sendEmailCode, sendPaymentSuccessEmail } from "./email.js";
 
 const fetchMock = vi.fn();

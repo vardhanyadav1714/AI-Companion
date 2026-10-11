@@ -3,6 +3,7 @@ import mongoose from "mongoose";
 import { env } from "../config/index.js";
 import { MemoryModel, type MemoryKind } from "../models/memory.model.js";
 import { UserProfileModel } from "../models/user-profile.model.js";
+import { UserModel } from "../models/user.model.js";
 import { createEmbedding, getEmbeddingProviderHealth } from "./embeddings.js";
 
 export const SHARED_MEMORY_AGENT_ID = "eva_user_profile";
@@ -132,6 +133,7 @@ function profileMemoryText(profile: Record<string, unknown>): string {
 
 export async function syncProfileMemory(userId: string): Promise<void> {
   if (!env.MEMORY_ENABLED || !isMemoryServiceConfigured()) return;
+  if (!await UserModel.exists({ _id: userId, deletionRequestedAt: { $exists: false } })) return;
   const profile = await UserProfileModel.findOne({ userId }).lean();
   if (!profile || profile.memorySyncedAt) return;
   if ((profile.memoryNextAttemptAt?.getTime() ?? 0) > Date.now()) return;
@@ -197,14 +199,13 @@ export async function rememberConversationTurn(input: {
               embeddingProvider: env.EMBEDDING_PROVIDER,
               embeddingModel: env.EMBEDDING_MODEL
             }
-          },
-          $unset: { memorySyncedAt: 1 }
+          }
         },
         { upsert: true }
       );
     })
   );
-  await syncPendingChatMemories(input.userId);
+  // The existing background job synchronizes new facts without delaying replies.
 }
 
 export async function syncPendingChatMemories(userId?: string): Promise<void> {
@@ -216,6 +217,7 @@ export async function syncPendingChatMemories(userId?: string): Promise<void> {
     ...(userId ? { userId: toObjectId(userId) } : {})
   }).sort({ updatedAt: 1 }).limit(20).lean();
   for (const memory of pending) {
+    if (!await UserModel.exists({ _id: memory.userId, deletionRequestedAt: { $exists: false } })) continue;
     const result = await requestMemoryService<{ success?: boolean }>("POST", "/memories/add", {
       userId: String(memory.userId), agentId: SHARED_MEMORY_AGENT_ID, text: memory.content,
       metadata: { source: "chat", sourceMessageId: String(memory.sourceMessageId),
@@ -362,6 +364,8 @@ async function deleteMemoriesWithMemoryService(
   if (!isMemoryServiceConfigured()) return summary;
 
   summary.attempted = true;
+  const blocked = await requestMemoryService<{ success?: boolean }>("POST", "/memories/block-user", { userId });
+  if (!blocked?.success) { summary.failed += 1; return summary; }
   const uniqueCompanionIds = [
     ...new Set(
       [SHARED_MEMORY_AGENT_ID, ...companionIds]
@@ -371,23 +375,23 @@ async function deleteMemoriesWithMemoryService(
   ];
   for (const companionId of uniqueCompanionIds) {
     const listPath = `/memories?userId=${encodeURIComponent(userId)}&agentId=${encodeURIComponent(companionId)}`;
-    const payload = await requestMemoryService<ExternalMemorySearchResponse>("GET", listPath);
-    if (!payload?.success || !Array.isArray(payload.memories)) {
-      summary.failed += 1;
-      continue;
-    }
-
-    for (const memory of payload.memories) {
-      if (!memory.id) continue;
-      const result = await requestMemoryService<{ success?: boolean }>(
-        "DELETE",
-        `/memories/${encodeURIComponent(memory.id)}`
-      );
-      if (result?.success) {
-        summary.deleted += 1;
-      } else {
+    for (let batch = 0; batch < 1000; batch++) {
+      const payload = await requestMemoryService<ExternalMemorySearchResponse>("GET", listPath);
+      if (!payload?.success || !Array.isArray(payload.memories)) {
         summary.failed += 1;
+        break;
       }
+      if (payload.memories.length === 0) break;
+      const failedBefore = summary.failed;
+      for (const memory of payload.memories) {
+        if (!memory.id) { summary.failed += 1; continue; }
+        const result = await requestMemoryService<{ success?: boolean }>("DELETE", `/memories/${encodeURIComponent(memory.id)}`);
+        if (result?.success) summary.deleted += 1;
+        else summary.failed += 1;
+      }
+      if (summary.failed > failedBefore) break;
+      // Never report completion unless a subsequent listing confirms it is empty.
+      if (batch === 999) summary.failed += 1;
     }
   }
 

@@ -9,16 +9,18 @@ type TokenPayload = {
   sub: string;
   tokenUse: TokenUse;
   exp: number;
+  sid?: string;
+  jti?: string;
 };
 
 export type VerifiedToken = TokenPayload;
 
-export function issueAccessToken(userId: string): string {
-  return issueToken(userId, "access", env.JWT_ACCESS_TOKEN_TTL);
+export function issueAccessToken(userId: string, sid?: string): string {
+  return issueToken(userId, "access", env.JWT_ACCESS_TOKEN_TTL, sid ? { sid } : {});
 }
 
-export function issueRefreshToken(userId: string): string {
-  return issueToken(userId, "refresh", env.JWT_REFRESH_TOKEN_TTL);
+export function issueRefreshToken(userId: string, session: { sid: string; jti: string; exp?: number } | undefined = undefined): string {
+  return issueToken(userId, "refresh", env.JWT_REFRESH_TOKEN_TTL, session);
 }
 
 export function issueAccountDeletionToken(userId: string): string {
@@ -49,20 +51,22 @@ export function verifyAccountDeletionToken(token: string): VerifiedToken {
   return payload;
 }
 
-function issueToken(userId: string, tokenUse: TokenUse, ttl: string): string {
+function issueToken(userId: string, tokenUse: TokenUse, ttl: string, session: Partial<TokenPayload> = {}): string {
   const header = { alg: "HS256", typ: "JWT" };
   const payload: TokenPayload = {
     sub: userId,
     tokenUse,
-    exp: Math.floor(Date.now() / 1000) + parseTtlSeconds(ttl)
+    exp: Math.floor(Date.now() / 1000) + parseTtlSeconds(ttl),
+    ...session
   };
   const unsigned = `${base64UrlJson(header)}.${base64UrlJson(payload)}`;
   return `${unsigned}.${sign(unsigned)}`;
 }
 
 function verifyToken(token: string): TokenPayload {
-  const [encodedHeader, encodedPayload, signature] = token.split(".");
-  if (!encodedHeader || !encodedPayload || !signature) {
+  const parts = token.split(".");
+  const [encodedHeader, encodedPayload, signature] = parts;
+  if (parts.length !== 3 || !encodedHeader || !encodedPayload || !signature) {
     throw new AppError("Invalid auth token", "AUTHENTICATION_REQUIRED", 401);
   }
 
@@ -70,6 +74,11 @@ function verifyToken(token: string): TokenPayload {
   if (!constantTimeEqual(signature, expected)) {
     throw new AppError("Invalid auth token", "AUTHENTICATION_REQUIRED", 401);
   }
+
+  try {
+    const header = JSON.parse(Buffer.from(encodedHeader, "base64url").toString("utf8"));
+    if (header.alg !== "HS256" || header.typ !== "JWT") throw new Error();
+  } catch { throw new AppError("Invalid auth token", "AUTHENTICATION_REQUIRED", 401); }
 
   const payload = parseTokenPayload(encodedPayload);
   if (payload.exp <= Math.floor(Date.now() / 1000)) {
@@ -85,14 +94,18 @@ function parseTokenPayload(encodedPayload: string): TokenPayload {
       typeof decoded.sub !== "string" ||
       !isTokenUse(decoded.tokenUse) ||
       typeof decoded.exp !== "number" ||
-      !Number.isFinite(decoded.exp)
+      !Number.isSafeInteger(decoded.exp) ||
+      (decoded.sid !== undefined && (typeof decoded.sid !== "string" || !/^[a-f\d]{24}$/i.test(decoded.sid))) ||
+      (decoded.jti !== undefined && (typeof decoded.jti !== "string" || decoded.jti.length > 100))
     ) {
       throw new Error("Invalid token payload");
     }
     return {
       sub: decoded.sub,
       tokenUse: decoded.tokenUse,
-      exp: decoded.exp
+      exp: decoded.exp,
+      ...(decoded.sid ? { sid: decoded.sid } : {}),
+      ...(decoded.jti ? { jti: decoded.jti } : {})
     };
   } catch {
     throw new AppError("Invalid auth token", "AUTHENTICATION_REQUIRED", 401);

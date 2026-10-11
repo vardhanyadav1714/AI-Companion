@@ -416,3 +416,31 @@ npm.cmd run build
 Update the snapshot date in the license notice, review state mappings and run the
 city/profile tests before releasing. Backend and website deployment plus an
 Android rebuild are required for the new onboarding field.
+# Security Release Notes
+
+Sessions are now stored server-side with hashed rotating refresh tokens. Legacy
+stateless sessions require a one-time sign-in after this release. Logout revokes
+the current session; `/auth/logout-all` revokes every session for the account.
+Android stores credentials using an Android Keystore AES-GCM key.
+
+Email verification is atomic and limited to five attempts, ten sends per recipient
+per UTC day, and a 45-second recipient cooldown. `EMAIL_DAILY_SEND_LIMIT` applies
+across the configured provider, including transactional payment emails. Set it to
+280 for a 300-email Brevo plan or 90 for a 100-email Resend plan. No automatic
+provider retry is made after an ambiguous send failure.
+
+Voice notes are limited to 60 seconds by default, with 600 uploaded seconds per
+UTC day for free accounts and 1800 for Premium. Actual duration is parsed on the
+server. Failed or ambiguous paid requests still count against the voice budget.
+Updated Android clients send stable request IDs; completed duplicate requests
+replay the result without calling speech or AI again. Ambiguous paid failures stay
+claimed: inspect chat history rather than automatically sending the recording again.
+
+Deploy the memory-service update before this backend. Account deletion first blocks
+sessions and waits for active authenticated writes, then blocks/drains memory writes
+and repeatedly deletes batches until every scope is confirmed empty. Failed cleanup
+does not report success and can be retried from `/account/delete`. The memory service
+must remain a single process/replica until its per-user write barrier is distributed.
+Deletion does not cancel Google Play or Razorpay renewals, erase payment-provider
+records, or immediately remove existing backups. Publish accurate retention periods
+and monitor successful deletion requests and backup expiry before broad rollout.

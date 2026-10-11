@@ -11,6 +11,7 @@ import { sendEmailCode } from "../services/email.js";
 import { verifyGoogleIdToken } from "../services/google-auth.js";
 import { issueAccountDeletionToken, verifyAccountDeletionToken } from "../services/tokens.js";
 import { success } from "../utils/api-response.js";
+import { consumeEmailCode, reserveEmailCode } from "../services/auth-codes.js";
 
 const emailStartSchema = z.object({
   email: z.string().email()
@@ -41,26 +42,15 @@ export async function registerAccountDeletionRoutes(app: FastifyInstance): Promi
   app.get("/account/delete", async (_request, reply) => renderAccountDeletionPage(reply));
   app.get("/account-deletion", async (_request, reply) => reply.redirect("/account/delete"));
 
-  app.post("/api/v1/account-deletion/email/start", async (request) => {
+  app.post("/api/v1/account-deletion/email/start", { config: { rateLimit: { max: 5, timeWindow: "1 minute" } } }, async (request) => {
     const body = emailStartSchema.parse(request.body);
     const email = body.email.trim().toLowerCase();
 
-    // Same per-email cooldown as sign-in so deletion codes cannot be minted
-    // in a burst to amortize the attempt cap.
-    const latestCode = await EmailCodeModel.findOne({ email })
-      .sort({ createdAt: -1 })
-      .lean<{ createdAt: Date } | null>();
-    if (latestCode && Date.now() - latestCode.createdAt.getTime() < 45_000) {
-      throw new AppError(
-        "Please wait a moment before requesting another code",
-        "RATE_LIMITED",
-        429
-      );
-    }
+    await reserveEmailCode(email);
 
     const user = await findExistingUserByEmail(email);
     if (!user) {
-      throw AppError.notFound("No Eva account exists for this email");
+      return success({ expiresInSeconds: 10 * 60 });
     }
 
     const isPlayStoreTestLogin = isPlayStoreTestEmail(email);
@@ -92,38 +82,20 @@ export async function registerAccountDeletionRoutes(app: FastifyInstance): Promi
     return success({ expiresInSeconds: 10 * 60 });
   });
 
-  app.post("/api/v1/account-deletion/email/verify", async (request) => {
+  app.post("/api/v1/account-deletion/email/verify", { config: { rateLimit: { max: 20, timeWindow: "1 minute" } } }, async (request) => {
     const body = emailVerifySchema.parse(request.body);
     const email = body.email.trim().toLowerCase();
     const user = await findExistingUserByEmail(email);
     if (!user) {
-      throw AppError.notFound("No Eva account exists for this email");
+      throw AppError.badRequest("Confirmation code is incorrect or expired.");
     }
 
-    const codeRecord = await EmailCodeModel.findOne({
-      ...deletionCodeFilter(email),
-      expiresAt: { $gt: new Date() }
-    }).sort({ createdAt: -1 });
-
-    if (!codeRecord) {
-      throw AppError.badRequest("Deletion code expired or was not requested");
-    }
-    if (codeRecord.attempts >= 5) {
-      throw AppError.badRequest("Too many confirmation attempts");
-    }
-    if (codeRecord.codeHash !== hashSecret(email, body.code)) {
-      codeRecord.attempts += 1;
-      await codeRecord.save();
-      throw AppError.badRequest("Deletion code is incorrect");
-    }
-
-    codeRecord.consumedAt = new Date();
-    await codeRecord.save();
+    await consumeEmailCode(email, body.code, "account_deletion");
 
     return success(buildDeletionSession(user));
   });
 
-  app.post("/api/v1/account-deletion/google/verify", async (request) => {
+  app.post("/api/v1/account-deletion/google/verify", { config: { rateLimit: { max: 10, timeWindow: "1 minute" } } }, async (request) => {
     const body = googleVerifySchema.parse(request.body);
     const profile = await verifyGoogleIdToken(body.idToken);
     const user = await UserModel.findOne({
@@ -473,7 +445,7 @@ function accountDeletionHtml(): string {
         setStatus("Checking account and sending code...");
         await postJson("/api/v1/account-deletion/email/start", { email });
         codeRow.style.display = "grid";
-        setStatus("Deletion code sent. It expires in 10 minutes.", "ok");
+        setStatus("If this email has an Eva account, a deletion code has been sent. It expires in 10 minutes.", "ok");
       } catch (error) {
         setStatus(error.message || "Could not send deletion code.", "error");
       }
