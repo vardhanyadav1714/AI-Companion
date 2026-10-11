@@ -37,15 +37,18 @@ export async function registerVoiceRoutes(app: FastifyInstance): Promise<void> {
   app.post("/chat", { bodyLimit: Math.ceil(env.MEDIA_MAX_BYTES * 4 / 3) + 65536 }, async (request: FastifyRequest) => {
     const authed = await requireAuth(request);
     const body = voiceChatSchema.parse(request.body);
-    if (env.MEDIA_STORAGE_ENABLED) decodeMedia(body.audioBase64, body.mimeType);
+    if (!body.mimeType.startsWith("audio/")) throw AppError.badRequest("A voice message must contain audio");
+    decodeMedia(body.audioBase64, body.mimeType);
     const replyStyle = getCompanionReplyStyle(body.personalityMode);
-    const transcription = await transcribeUserAudio(body.audioBase64, body.mimeType);
-    const conversationId = body.conversationId
+    const existingConversationId = body.conversationId
       ? await ensureConversation(authed.auth.userId, body.conversationId, body.companionId)
-      : await createConversation(authed.auth.userId, body.companionId, replyStyle.id);
+      : null;
     const companionId = getCompanionPersona(body.companionId).id;
+    const { conversationId, usage, reply, speech, media, userMessage, assistantMessage, transcription, useMemory } = await withMessageQuota(authed.auth.userId, request.log, async (usage, onRollback) => {
+    // Reject exhausted accounts before making a billable speech request.
+    const transcription = await transcribeUserAudio(body.audioBase64, body.mimeType);
+    const conversationId = existingConversationId ?? await createConversation(authed.auth.userId, body.companionId, replyStyle.id);
     const useMemory = !contentViolatesGuardrails(transcription.transcript);
-    const { usage, reply, speech, media, userMessage, assistantMessage } = await withMessageQuota(authed.auth.userId, request.log, async (usage, onRollback) => {
 
     const recent = await MessageModel.find({
       userId: authed.auth.userId,
@@ -119,7 +122,7 @@ export async function registerVoiceRoutes(app: FastifyInstance): Promise<void> {
         sarvamRequestId: speech.requestId
       }
     });
-    return { usage, reply, speech, media, userMessage, assistantMessage };
+    return { conversationId, usage, reply, speech, media, userMessage, assistantMessage, transcription, useMemory };
     });
     if (useMemory) {
       await rememberConversationTurn({

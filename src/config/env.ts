@@ -101,6 +101,7 @@ const envSchema = z.object({
   AI_API_KEY: z.string().optional().default(""),
   AI_MODEL: z.string().optional().default(""),
   AI_HISTORY_MESSAGES: z.coerce.number().int().positive().max(20).default(8),
+  AI_HISTORY_MAX_CHARACTERS: z.coerce.number().int().min(1000).max(80000).default(12000),
   AI_MAX_OUTPUT_TOKENS: z.coerce.number().int().positive().max(600).default(280),
   AI_REPLY_RETRY_ENABLED: z
     .string()

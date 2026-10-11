@@ -1,5 +1,6 @@
 import { env } from "../config/index.js";
 import { AppError } from "../errors/app-error.js";
+import { boundedChatHistory } from "./chat-history.js";
 import {
   buildGuardrailReply,
   buildGuardrailReplyForUnsafeOutput,
@@ -44,6 +45,7 @@ const baseSystemPrompt = [
   "Negative feedback: if the user criticizes the companion, says they dislike you, calls you bad/bekar, or says a reply is wrong, do not treat it as romance or sadness. Apologize briefly, accept the feedback, and ask what tone/language would feel better.",
   "Emotion: if the user says their mood is bad, sad, tired, lonely, or hurt, first name and acknowledge the feeling warmly in their language, then respond to what they actually shared. Ask one concrete question only if it truly helps — sometimes pure warmth with no question is the right reply. Do not repeat generic lines like 'I am here' again and again.",
   "Memory honesty: only reference facts, events, or preferences that appear in the memories or context given to you. Never invent things the user said, did, or likes — if you do not know something, admit it warmly and ask about it instead.",
+  "Uncertainty: never invent a birth chart, planet positions, marriage/divorce dates, future finances, or another person's hidden feelings or loyalty. Astrology is entertainment, not evidence. Acknowledge what you cannot know and offer grounded support without guarantees.",
   "Variety: do not end every reply with a question. Ask one only when it genuinely moves the conversation forward; otherwise end on a warm statement and let the user come to you. Never reuse the same phrase or metaphor in consecutive replies.",
   "Affection: if the user says love/miss/like or uses a pet name for you, respond warmly with real romantic spark, but do not become dramatic, possessive, or overly poetic.",
   "Language: follow the user's latest language exactly. If the user asks for Hinglish, reply in Roman Hinglish only. If the user writes Roman Hindi/Hinglish, reply in Roman Hinglish. If the user writes Devanagari script, reply in Devanagari script. If the user writes Tamil script, reply in Tamil script. In any other language (Spanish, French, Telugu, Punjabi, Bengali, Marathi, etc.), write cleanly in that language only and never mix English words into the sentence. Judge the language on EVERY message independently — never continue a language from an earlier message unless it matches the latest one. Do not switch to English/Hindi/Tamil unless the user switches or asks.",
@@ -145,10 +147,13 @@ async function tryOpenAICompatibleReply(
 ): Promise<string> {
   const mode = inferResponseLanguageMode(content, history);
   const languageInstruction = buildNearestLanguageInstruction(content, history);
+  const recentHistory = boundedChatHistory(history, env.AI_HISTORY_MESSAGES, env.AI_HISTORY_MAX_CHARACTERS);
   const systemPrompt = [
     baseSystemPrompt,
     buildSafetySystemPrompt(),
-    buildCompanionPersonaPrompt(companionId, personalityMode),
+    buildCompanionPersonaPrompt(companionId, personalityMode)
+  ].join("\n\n");
+  const turnContext = [
     buildTurnControlPrompt(content, history),
     formatMemoriesForPrompt(memories),
     userName?.trim()
@@ -160,7 +165,8 @@ async function tryOpenAICompatibleReply(
 
   const messages: ChatMessage[] = [
     { role: "system", content: systemPrompt },
-    ...history.slice(-env.AI_HISTORY_MESSAGES),
+    ...(turnContext ? [{ role: "system" as const, content: turnContext }] : []),
+    ...recentHistory,
     { role: "system", content: languageInstruction },
     { role: "user", content }
   ];
@@ -177,7 +183,8 @@ async function tryOpenAICompatibleReply(
     const fixedReply = await requestChatCompletion(
       [
         { role: "system", content: systemPrompt },
-        ...history.slice(-env.AI_HISTORY_MESSAGES),
+        ...(turnContext ? [{ role: "system" as const, content: turnContext }] : []),
+        ...recentHistory,
         {
           role: "system",
           content: [
@@ -214,7 +221,8 @@ async function tryOpenAICompatibleReply(
   const retryReply = await requestChatCompletion(
     [
       { role: "system", content: systemPrompt },
-      ...history.slice(-env.AI_HISTORY_MESSAGES),
+      ...(turnContext ? [{ role: "system" as const, content: turnContext }] : []),
+      ...recentHistory,
       {
         role: "system",
         content: [

@@ -28,6 +28,30 @@ afterEach(() => vi.unstubAllGlobals());
 const completion = (content: unknown) => new Response(JSON.stringify({ choices: [{ message: { content } }] }));
 
 describe("AI reply failures", () => {
+  it("keeps the cacheable opening prompt stable across users and turns", async () => {
+    fetchMock.mockResolvedValueOnce(completion("Tell me about your day."))
+      .mockResolvedValueOnce(completion("That sounds interesting."));
+    await companion.generateEvaReply("hello", [], [], "eva", "natural", "Alice");
+    await companion.generateEvaReply("how are you", [], [], "eva", "natural", "Bob");
+    const first = JSON.parse(fetchMock.mock.calls[0]![1].body).messages;
+    const second = JSON.parse(fetchMock.mock.calls[1]![1].body).messages;
+    expect(first[0]).toEqual(second[0]);
+    expect(first[0].content).not.toContain("Alice");
+    expect(first[1].content).toContain("Alice");
+    expect(second[1].content).toContain("Bob");
+    expect(first[0].content).toContain("never invent a birth chart");
+  });
+
+  it("omits oversized old history from the provider request", async () => {
+    fetchMock.mockResolvedValue(completion("Tell me about your day."));
+    await companion.generateEvaReply("hello", [
+      { role: "user", content: "x".repeat(80001) },
+      { role: "assistant", content: "Recent reply" }
+    ]);
+    const messages = JSON.parse(fetchMock.mock.calls[0]![1].body).messages;
+    expect(messages).toContainEqual({ role: "assistant", content: "Recent reply" });
+    expect(messages.some((message: { content: string }) => message.content.length > 80000)).toBe(false);
+  });
   it("uses the provider reply and passes history with a request timeout", async () => {
     fetchMock.mockResolvedValue(completion("Tell me more about your day."));
     await expect(companion.generateEvaReply("hello", [{ role: "user", content: "I had an interview" }]))

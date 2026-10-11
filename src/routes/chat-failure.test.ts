@@ -37,8 +37,9 @@ beforeAll(() => {
 });
 
 const usage = { premium: false, freeUsed: 1, freeLimit: 10, freeRemaining: 9 };
+const audioBase64 = Buffer.from("RIFF\0\0\0\0WAVE").toString("base64");
 beforeEach(() => {
-  vi.clearAllMocks();
+  vi.resetAllMocks();
   mocks.consume.mockResolvedValue(usage);
   mocks.release.mockResolvedValue(undefined);
   mocks.generate.mockRejectedValue(AppError.serviceUnavailable("AI temporarily unavailable"));
@@ -56,7 +57,7 @@ it.each(["text", "voice"])("restores quota when loading %s history fails", async
   try {
     const id = "507f1f77bcf86cd799439011";
     const r = await app.inject({ method: "POST", url: kind === "text" ? `/conversations/${id}/messages` : "/voice/chat",
-      payload: kind === "text" ? { content: "hello" } : { conversationId: id, audioBase64: "dGVzdA==" } });
+      payload: kind === "text" ? { content: "hello" } : { conversationId: id, audioBase64, mimeType: "audio/wav" } });
     expect(r.statusCode).toBe(500);
     expect(mocks.release).toHaveBeenCalledTimes(1);
     expect(mocks.generate).not.toHaveBeenCalled();
@@ -90,7 +91,7 @@ it.each(["text", "voice"])("restores the quota and does not persist a failed %s 
     const response = await app.inject({
       method: "POST",
       url: kind === "text" ? `/conversations/${conversationId}/messages` : "/voice/chat",
-      payload: kind === "text" ? { content: "hello" } : { conversationId, audioBase64: "dGVzdA==" }
+      payload: kind === "text" ? { content: "hello" } : { conversationId, audioBase64, mimeType: "audio/wav" }
     });
     expect(response.statusCode).toBe(503);
     expect(response.json().error.code).toBe("SERVICE_UNAVAILABLE");
