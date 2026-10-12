@@ -114,7 +114,8 @@ function renderAccountDeletionPage(reply: FastifyReply): FastifyReply {
   const nonce = randomBytes(24).toString("base64");
   return reply
     .header("Cache-Control", "no-store")
-    .header("Referrer-Policy", "no-referrer")
+    .header("Referrer-Policy", "strict-origin-when-cross-origin")
+    .header("Cross-Origin-Opener-Policy", "same-origin-allow-popups")
     .header(
       "Content-Security-Policy",
       [

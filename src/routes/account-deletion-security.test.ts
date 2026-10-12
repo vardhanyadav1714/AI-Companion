@@ -19,6 +19,8 @@ it("renders fresh CSP nonces with framing disabled and honest deletion disclosur
     const one = await app.inject({ url: "/account/delete" });
     const two = await app.inject({ url: "/account/delete" });
     expect(one.statusCode).toBe(200);
+    expect(one.headers["cross-origin-opener-policy"]).toBe("same-origin-allow-popups");
+    expect(one.headers["referrer-policy"]).toBe("strict-origin-when-cross-origin");
     const csp = one.headers["content-security-policy"] as string;
     expect(csp).not.toContain("unsafe-inline");
     expect(csp).toContain("frame-ancestors 'none'");
