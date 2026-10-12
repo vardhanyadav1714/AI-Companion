@@ -10,7 +10,7 @@ export function registerErrorHandler(app: FastifyInstance): void {
     request.log.warn(
       {
         method: request.method,
-        url: request.url
+        url: request.url.split("?")[0]
       },
       "Route not found"
     );

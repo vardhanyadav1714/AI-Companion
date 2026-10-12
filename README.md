@@ -444,3 +444,23 @@ must remain a single process/replica until its per-user write barrier is distrib
 Deletion does not cancel Google Play or Razorpay renewals, erase payment-provider
 records, or immediately remove existing backups. Publish accurate retention periods
 and monitor successful deletion requests and backup expiry before broad rollout.
+
+### Browser Google sign-in hardening (Android 32)
+
+`/auth/google/start` requires the fixed mobile redirect and an S256 `codeChallenge`.
+The browser callback requires a matching HttpOnly/SameSite cookie, signed bounded
+state and Google's returned nonce. Google's code exchange also uses server-side
+PKCE. The two-minute mobile code is bound to the app's challenge; redemption
+requires `codeVerifier` and is atomic. Missing or incorrect verifiers do not consume
+the code. Legacy unbound codes cannot be redeemed. Native ID-token sign-in and
+email OTP are unchanged; older browser-fallback clients must update to Android 32.
+The app no longer accepts raw access/refresh tokens from deep links. Request logs
+omit query strings, including OAuth authorization codes and state.
+
+Account deletion always sends a fresh email code, even for the Play review login.
+Reviewers can verify the deletion page without deleting the shared review account.
+The page uses per-response CSP nonces, disallows embedding, and links to privacy
+and support@merigf.com. It retains typed DELETE confirmation.
+
+Reference: https://www.rfc-editor.org/rfc/rfc7636 and
+https://developers.google.com/identity/openid-connect/openid-connect

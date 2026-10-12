@@ -8,12 +8,14 @@ import { registerSecurityPlugins } from "./plugins/security.js";
 import { registerRoutes } from "./routes/index.js";
 import type { AuthenticatedRequest } from "./middleware/auth.js";
 import { finishUserOperation } from "./services/user-operation.js";
+import { requestLogFields } from "./utils/request-log.js";
 
 export async function buildApp(): Promise<FastifyInstance> {
   const app = Fastify({
     trustProxy: env.TRUST_PROXY,
     logger: {
       level: env.LOG_LEVEL,
+      serializers: { req: requestLogFields },
       redact: {
         paths: [
           "req.headers.authorization",

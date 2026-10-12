@@ -1,4 +1,4 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import type { FastifyRequest } from "fastify";
 
 import { env } from "../config/index.js";
@@ -26,19 +26,28 @@ type GoogleTokenInfo = {
   email_verified?: string | boolean;
   name?: string;
   picture?: string;
+  nonce?: string;
 };
 
 type GoogleOAuthState = {
   redirectUri: string;
   exp: number;
+  nonce: string;
+  codeChallenge: string;
 };
 
-export function buildGoogleOAuthUrl(request: FastifyRequest, redirectUri: string): string {
+export function buildGoogleOAuthUrl(request: FastifyRequest, redirectUri: string, codeChallenge: string): string {
   ensureGoogleOAuthConfigured();
+  if (redirectUri !== "ai-companion://auth/google" || !/^[A-Za-z0-9_-]{43}$/.test(codeChallenge)) {
+    throw AppError.badRequest("Google sign-in requires a valid redirect and S256 challenge");
+  }
   const callbackUrl = googleCallbackUrl(request);
+  const nonce = randomBytes(32).toString("base64url");
   const state = signState({
     redirectUri,
-    exp: Date.now() + 10 * 60 * 1000
+    exp: Date.now() + 10 * 60 * 1000,
+    nonce,
+    codeChallenge
   });
   const url = new URL("https://accounts.google.com/o/oauth2/v2/auth");
   url.searchParams.set("client_id", env.GOOGLE_CLIENT_ID);
@@ -46,13 +55,17 @@ export function buildGoogleOAuthUrl(request: FastifyRequest, redirectUri: string
   url.searchParams.set("response_type", "code");
   url.searchParams.set("scope", "openid email profile");
   url.searchParams.set("state", state);
+  url.searchParams.set("nonce", nonce);
+  url.searchParams.set("code_challenge", mobileCodeChallenge(googleCodeVerifier(nonce)));
+  url.searchParams.set("code_challenge_method", "S256");
   url.searchParams.set("prompt", "select_account");
   return url.toString();
 }
 
 export async function exchangeGoogleOAuthCode(
   request: FastifyRequest,
-  code: string
+  code: string,
+  state: GoogleOAuthState
 ): Promise<GoogleProfile> {
   ensureGoogleOAuthConfigured();
   const response = await fetch("https://oauth2.googleapis.com/token", {
@@ -65,18 +78,19 @@ export async function exchangeGoogleOAuthCode(
       client_secret: env.GOOGLE_CLIENT_SECRET,
       code,
       grant_type: "authorization_code",
+      code_verifier: googleCodeVerifier(state.nonce),
       redirect_uri: googleCallbackUrl(request)
     }),
     signal: AbortSignal.timeout(10_000)
   });
   const payload = (await response.json()) as GoogleTokenResponse;
   if (!response.ok || !payload.id_token) {
-    throw AppError.badRequest(payload.error_description ?? payload.error ?? "Google sign-in failed");
+    throw AppError.badRequest("Google sign-in could not be completed. Please restart sign-in.");
   }
-  return verifyGoogleIdToken(payload.id_token);
+  return verifyGoogleIdToken(payload.id_token, state.nonce);
 }
 
-export async function verifyGoogleIdToken(idToken: string): Promise<GoogleProfile> {
+export async function verifyGoogleIdToken(idToken: string, expectedNonce?: string): Promise<GoogleProfile> {
   ensureGoogleClientConfigured();
   const url = new URL("https://oauth2.googleapis.com/tokeninfo");
   url.searchParams.set("id_token", idToken);
@@ -85,6 +99,9 @@ export async function verifyGoogleIdToken(idToken: string): Promise<GoogleProfil
     throw AppError.badRequest("Google ID token could not be verified");
   }
   const payload = (await response.json()) as GoogleTokenInfo;
+  if (expectedNonce && payload.nonce !== expectedNonce) {
+    throw AppError.badRequest("Google sign-in nonce does not match");
+  }
   if (payload.aud !== env.GOOGLE_CLIENT_ID || !payload.sub || !payload.email) {
     throw AppError.badRequest("Google ID token audience is invalid");
   }
@@ -102,19 +119,43 @@ export async function verifyGoogleIdToken(idToken: string): Promise<GoogleProfil
 }
 
 export function verifyOAuthState(state: string): GoogleOAuthState {
-  const [encodedPayload, signature] = state.split(".");
-  if (!encodedPayload || !signature) {
+  const parts = state.split(".");
+  const [encodedPayload, signature] = parts;
+  if (parts.length !== 2 || !encodedPayload || !signature || state.length > 2048) {
     throw AppError.badRequest("Invalid Google OAuth state");
   }
   const expected = sign(encodedPayload);
   if (!constantTimeEqual(signature, expected)) {
     throw AppError.badRequest("Invalid Google OAuth state");
   }
-  const payload = JSON.parse(Buffer.from(encodedPayload, "base64url").toString("utf8")) as GoogleOAuthState;
-  if (payload.exp <= Date.now()) {
-    throw AppError.badRequest("Google OAuth state expired");
+  try {
+    const payload = JSON.parse(Buffer.from(encodedPayload, "base64url").toString("utf8")) as GoogleOAuthState;
+    if (payload.redirectUri !== "ai-companion://auth/google" ||
+      !Number.isSafeInteger(payload.exp) || payload.exp <= Date.now() || payload.exp > Date.now() + 600_000 ||
+      typeof payload.nonce !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(payload.nonce) ||
+      typeof payload.codeChallenge !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(payload.codeChallenge)) throw new Error();
+    return payload;
+  } catch { throw AppError.badRequest("Invalid or expired Google OAuth state"); }
+}
+
+export function mobileCodeChallenge(verifier: string): string {
+  if (!/^[A-Za-z0-9._~-]{43,128}$/.test(verifier)) throw AppError.badRequest("Invalid sign-in verifier");
+  return createHash("sha256").update(verifier, "ascii").digest("base64url");
+}
+
+export function oauthBrowserBinding(state: string): string {
+  return createHash("sha256").update(state).digest("hex");
+}
+
+export function verifyOAuthBrowserBinding(state: string, cookie: string | undefined): void {
+  const value = cookie?.split(";").map(item => item.trim()).find(item => item.startsWith("eva_oauth="))?.slice(10);
+  if (!value || !constantTimeEqual(value, oauthBrowserBinding(state))) {
+    throw AppError.badRequest("Restart Google sign-in in the same browser");
   }
-  return payload;
+}
+
+function googleCodeVerifier(nonce: string): string {
+  return sign(`google-pkce:${nonce}`);
 }
 
 function googleCallbackUrl(request: FastifyRequest): string {

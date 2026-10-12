@@ -1,4 +1,4 @@
-import { createHmac, randomInt } from "node:crypto";
+import { createHmac, randomBytes, randomInt } from "node:crypto";
 import type { FastifyInstance, FastifyReply } from "fastify";
 import { z } from "zod";
 
@@ -53,11 +53,8 @@ export async function registerAccountDeletionRoutes(app: FastifyInstance): Promi
       return success({ expiresInSeconds: 10 * 60 });
     }
 
-    const isPlayStoreTestLogin = isPlayStoreTestEmail(email);
-    const code =
-      isPlayStoreTestLogin && env.PLAY_STORE_TEST_OTP
-        ? env.PLAY_STORE_TEST_OTP
-        : randomInt(100_000, 1_000_000).toString();
+    // Review sign-in credentials must never authorize destructive operations.
+    const code = randomInt(100_000, 1_000_000).toString();
 
     await EmailCodeModel.updateMany(deletionCodeFilter(email), {
       $set: { consumedAt: new Date() }
@@ -70,14 +67,10 @@ export async function registerAccountDeletionRoutes(app: FastifyInstance): Promi
       expiresAt: new Date(Date.now() + 10 * 60 * 1000)
     });
 
-    if (isPlayStoreTestLogin) {
-      request.log.info({ email }, "Created Play Store review account deletion OTP");
-    } else {
-      await sendEmailCode(email, code, request.log, {
+    await sendEmailCode(email, code, request.log, {
         subject: "Your Eva account deletion code",
         intro: "Your Eva account deletion code is"
-      });
-    }
+    });
 
     return success({ expiresInSeconds: 10 * 60 });
   });
@@ -118,41 +111,47 @@ export async function registerAccountDeletionRoutes(app: FastifyInstance): Promi
 }
 
 function renderAccountDeletionPage(reply: FastifyReply): FastifyReply {
+  const nonce = randomBytes(24).toString("base64");
   return reply
     .header("Cache-Control", "no-store")
+    .header("Referrer-Policy", "no-referrer")
     .header(
       "Content-Security-Policy",
       [
         "default-src 'self'",
-        "script-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/client",
-        "style-src 'self' 'unsafe-inline'",
+        `script-src 'nonce-${nonce}' https://accounts.google.com/gsi/client`,
+        `style-src 'nonce-${nonce}' https://accounts.google.com/gsi/style`,
         "img-src 'self' data: https:",
-        "connect-src 'self'",
-        "frame-src https://accounts.google.com"
+        "connect-src 'self' https://accounts.google.com/gsi/",
+        "frame-src https://accounts.google.com",
+        "frame-ancestors 'none'",
+        "base-uri 'none'",
+        "form-action 'self'",
+        "object-src 'none'"
       ].join("; ")
     )
     .type("text/html; charset=utf-8")
-    .send(accountDeletionHtml());
+    .send(accountDeletionHtml(nonce));
 }
 
-function accountDeletionHtml(): string {
+function accountDeletionHtml(nonce: string): string {
   return `<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Delete Eva Account</title>
-  <script src="https://accounts.google.com/gsi/client" async defer></script>
-  <style>
+  <script nonce="${nonce}" src="https://accounts.google.com/gsi/client" async defer></script>
+  <style nonce="${nonce}">
     :root {
       color-scheme: dark;
-      --bg: #09080d;
+      --bg: #111214;
       --panel: #17141d;
       --panel-strong: #211b28;
       --text: #fff8fb;
       --muted: #b9adb9;
       --line: rgba(255,255,255,.12);
-      --pink: #ff3f9b;
+      --pink: #cf2d86;
       --violet: #a735ff;
       --danger: #ff5b6d;
       --ok: #43e58f;
@@ -163,35 +162,26 @@ function accountDeletionHtml(): string {
       min-height: 100vh;
       font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
       color: var(--text);
-      background:
-        radial-gradient(circle at 15% 15%, rgba(255,63,155,.2), transparent 34rem),
-        radial-gradient(circle at 85% 8%, rgba(167,53,255,.18), transparent 30rem),
-        linear-gradient(180deg, #100d15 0%, var(--bg) 48%, #060508 100%);
+      background: var(--bg);
     }
     .shell {
-      width: min(1040px, calc(100% - 32px));
+      width: min(760px, calc(100% - 32px));
       margin: 0 auto;
       padding: 48px 0;
       display: grid;
-      grid-template-columns: .95fr 1.05fr;
+      grid-template-columns: 1fr;
       gap: 28px;
       align-items: start;
     }
     .hero, .panel {
-      border: 1px solid var(--line);
-      background: rgba(23,20,29,.82);
-      box-shadow: 0 24px 80px rgba(0,0,0,.38);
-      backdrop-filter: blur(18px);
-      border-radius: 28px;
+      min-width: 0;
     }
-    .hero { padding: 32px; position: sticky; top: 24px; }
+    .hero { padding: 0; }
     .brand {
       display: inline-flex;
       align-items: center;
       gap: 10px;
-      padding: 8px 12px;
-      border-radius: 999px;
-      background: rgba(255,255,255,.08);
+      padding: 0;
       color: var(--muted);
       font-size: 14px;
       font-weight: 700;
@@ -200,33 +190,30 @@ function accountDeletionHtml(): string {
       width: 22px;
       height: 22px;
       border-radius: 8px;
-      background: linear-gradient(135deg, var(--violet), var(--pink));
+      background: var(--pink);
       display: inline-block;
     }
     h1 {
       margin: 28px 0 14px;
-      font-size: clamp(38px, 7vw, 68px);
-      line-height: .95;
+      font-size: 32px;
+      line-height: 1.15;
       letter-spacing: 0;
     }
     p { color: var(--muted); line-height: 1.65; margin: 0; }
     .hero p { font-size: 17px; }
     .data-list {
       margin: 28px 0 0;
-      padding: 0;
-      list-style: none;
+      padding: 0 0 0 20px;
+      list-style: disc;
       display: grid;
       gap: 12px;
     }
     .data-list li {
-      border: 1px solid var(--line);
-      background: rgba(255,255,255,.055);
-      border-radius: 18px;
-      padding: 13px 15px;
+      padding: 0;
       color: #efe7ee;
       font-weight: 650;
     }
-    .panel { padding: 28px; }
+    .panel { padding: 24px 0 0; border-top: 1px solid var(--line); }
     .section-title {
       margin: 0 0 8px;
       font-size: 24px;
@@ -238,10 +225,8 @@ function accountDeletionHtml(): string {
       margin-top: 22px;
     }
     .method {
-      border: 1px solid var(--line);
-      background: rgba(255,255,255,.045);
-      border-radius: 22px;
-      padding: 18px;
+      border-bottom: 1px solid var(--line);
+      padding: 18px 0;
     }
     label {
       display: block;
@@ -255,7 +240,7 @@ function accountDeletionHtml(): string {
       background: rgba(0,0,0,.26);
       color: var(--text);
       min-height: 54px;
-      border-radius: 16px;
+      border-radius: 6px;
       padding: 0 16px;
       font-size: 16px;
       outline: none;
@@ -274,13 +259,12 @@ function accountDeletionHtml(): string {
       border: 0;
       color: white;
       min-height: 54px;
-      border-radius: 16px;
+      border-radius: 6px;
       padding: 0 18px;
       font-size: 16px;
       font-weight: 900;
       cursor: pointer;
-      background: linear-gradient(135deg, var(--violet), var(--pink));
-      box-shadow: 0 12px 32px rgba(255,63,155,.24);
+      background: var(--pink);
     }
     button.secondary {
       background: rgba(255,255,255,.1);
@@ -289,8 +273,7 @@ function accountDeletionHtml(): string {
     button.danger {
       width: 100%;
       margin-top: 14px;
-      background: linear-gradient(135deg, #ff3150, #b9001f);
-      box-shadow: 0 14px 36px rgba(255,49,80,.24);
+      background: #a62a68;
     }
     button:disabled { cursor: not-allowed; opacity: .45; box-shadow: none; }
     .code-row {
@@ -304,14 +287,14 @@ function accountDeletionHtml(): string {
       margin-top: 18px;
       border: 1px solid rgba(255,91,109,.4);
       background: rgba(255,91,109,.08);
-      border-radius: 22px;
+      border-radius: 8px;
       padding: 18px;
     }
     .confirm strong { color: white; }
     .status {
       margin-top: 16px;
       padding: 13px 15px;
-      border-radius: 16px;
+      border-radius: 8px;
       background: rgba(255,255,255,.07);
       color: var(--muted);
       min-height: 48px;
@@ -331,8 +314,8 @@ function accountDeletionHtml(): string {
     }
     @media (max-width: 820px) {
       .shell { grid-template-columns: 1fr; padding: 22px 0; }
-      .hero { position: static; padding: 24px; }
-      .panel { padding: 20px; }
+      .hero { padding: 0; }
+      .panel { padding: 20px 0 0; }
       .row, .code-row { grid-template-columns: 1fr; }
     }
   </style>
@@ -355,6 +338,9 @@ function accountDeletionHtml(): string {
       <p class="fine-print">
         If you have an active paid subscription, cancel it from Google Play or your payment provider
         to stop future billing. This deletion removes Eva backend data controlled by the app.
+        Payment-provider records, financial records and existing backups are not immediately erased.
+        See the <a href="https://merigf.com/privacy">privacy policy</a> for details,
+        or contact <a href="mailto:support@merigf.com">support@merigf.com</a>.
       </p>
     </section>
 
@@ -398,7 +384,7 @@ function accountDeletionHtml(): string {
     </section>
   </main>
 
-  <script>
+  <script nonce="${nonce}">
     const config = { googleClientId: ${JSON.stringify(env.GOOGLE_CLIENT_ID)} };
     let deletionToken = "";
 
@@ -515,7 +501,7 @@ function accountDeletionHtml(): string {
         theme: "filled_black",
         size: "large",
         shape: "pill",
-        width: 320,
+        width: Math.min(320, document.getElementById("google-mount").clientWidth),
         text: "signin_with"
       });
     }
@@ -554,14 +540,4 @@ function hashSecret(scope: string, value: string): string {
   return createHmac("sha256", env.JWT_SECRET)
     .update(`${scope}:${value}`)
     .digest("hex");
-}
-
-function isPlayStoreTestEmail(email: string): boolean {
-  const testEmail = env.PLAY_STORE_TEST_EMAIL?.trim().toLowerCase();
-  return Boolean(
-    env.PLAY_STORE_TEST_LOGIN_ENABLED &&
-      testEmail &&
-      env.PLAY_STORE_TEST_OTP &&
-      email === testEmail
-  );
 }

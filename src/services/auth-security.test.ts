@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import Fastify from "fastify";
 import { MongoMemoryServer } from "mongodb-memory-server";
 import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
 
@@ -104,4 +105,27 @@ it("tracks active writes and rejects new operations after deletion starts", asyn
   expect(await UserOperationModel.countDocuments({ userId: user._id })).toBe(1);
   await finishUserOperation(id);
   expect(await UserOperationModel.countDocuments({ userId: user._id })).toBe(0);
+});
+
+it("requires the originating app's verifier before consuming a mobile sign-in code", async () => {
+  const { MobileAuthCodeModel } = await import("../models/mobile-auth-code.model.js");
+  const { mobileCodeChallenge } = await import("./google-auth.js");
+  const { registerAuthRoutes } = await import("../routes/auth.route.js");
+  const { registerErrorHandler } = await import("../middleware/error-handler.js");
+  const user = await User.create({ email, name: "Test" });
+  const code = "isolated-mobile-authorization-code-long-enough";
+  const verifier = "a".repeat(43);
+  const record = await MobileAuthCodeModel.create({ userId: user._id, codeHash: codes.hashAuthSecret("mobile-auth", code), codeChallenge: mobileCodeChallenge(verifier), expiresAt: new Date(Date.now() + 60_000) });
+  const app = Fastify(); registerErrorHandler(app); await registerAuthRoutes(app);
+  try {
+    const wrong = await app.inject({ method: "POST", url: "/google/mobile/exchange", payload: { code, codeVerifier: "b".repeat(43) } });
+    expect(wrong.statusCode).toBe(400);
+    expect((await MobileAuthCodeModel.findById(record._id))?.consumedAt).toBeFalsy();
+    const missing = await app.inject({ method: "POST", url: "/google/mobile/exchange", payload: { code } });
+    expect(missing.statusCode).toBe(400);
+    const valid = await app.inject({ method: "POST", url: "/google/mobile/exchange", payload: { code, codeVerifier: verifier } });
+    expect(valid.statusCode).toBe(200);
+    const replay = await app.inject({ method: "POST", url: "/google/mobile/exchange", payload: { code, codeVerifier: verifier } });
+    expect(replay.statusCode).toBe(400);
+  } finally { await app.close(); }
 });

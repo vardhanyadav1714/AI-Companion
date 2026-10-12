@@ -13,7 +13,10 @@ import {
   buildGoogleOAuthUrl,
   exchangeGoogleOAuthCode,
   verifyGoogleIdToken,
-  verifyOAuthState
+  verifyOAuthState,
+  mobileCodeChallenge,
+  oauthBrowserBinding,
+  verifyOAuthBrowserBinding
 } from "../services/google-auth.js";
 import { createAuthSession, rotateAuthSession, revokeAuthSessions } from "../services/auth-sessions.js";
 import { consumeEmailCode, reserveEmailCode } from "../services/auth-codes.js";
@@ -40,7 +43,8 @@ const googleTokenSchema = z.object({
 });
 
 const googleExchangeSchema = z.object({
-  code: z.string().trim().min(20)
+  code: z.string().trim().min(20).max(128),
+  codeVerifier: z.string().regex(/^[A-Za-z0-9._~-]{43,128}$/)
 });
 
 const refreshSchema = z.object({
@@ -104,27 +108,33 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
     if (redirectUri !== "ai-companion://auth/google") {
       throw AppError.badRequest("A valid mobile redirectUri is required");
     }
-    return reply.redirect(buildGoogleOAuthUrl(request, redirectUri));
+    const query = request.query as { codeChallenge?: string };
+    const url = buildGoogleOAuthUrl(request, redirectUri, query.codeChallenge ?? "");
+    const state = new URL(url).searchParams.get("state")!;
+    reply.header("Cache-Control", "no-store").header("Referrer-Policy", "no-referrer");
+    reply.header("Set-Cookie", `eva_oauth=${oauthBrowserBinding(state)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=600${env.NODE_ENV === "production" ? "; Secure" : ""}`);
+    return reply.redirect(url);
   });
 
   app.get("/google/callback", async (request, reply) => {
     const query = request.query as { code?: string; state?: string; error?: string };
-    if (query.error) {
-      return redirectMobileError(reply, "Google sign-in was cancelled");
-    }
-    if (!query.code || !query.state) {
+    if (!query.state || (!query.code && !query.error)) {
       throw AppError.badRequest("Google callback is missing code or state");
     }
 
     const state = verifyOAuthState(query.state);
-    const profile = await exchangeGoogleOAuthCode(request, query.code);
+    verifyOAuthBrowserBinding(query.state, request.headers.cookie);
+    reply.header("Set-Cookie", `eva_oauth=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${env.NODE_ENV === "production" ? "; Secure" : ""}`);
+    reply.header("Cache-Control", "no-store").header("Referrer-Policy", "no-referrer");
+    if (query.error) return redirectMobileError(reply, "Google sign-in was cancelled");
+    const profile = await exchangeGoogleOAuthCode(request, query.code!, state);
     const user = await findOrCreateGoogleUser({
       email: profile.email,
       name: profile.name,
       avatarUrl: profile.picture,
       googleSub: profile.sub
     });
-    const mobileCode = await createMobileAuthCode(user);
+    const mobileCode = await createMobileAuthCode(user, state.codeChallenge);
     const redirectUrl = new URL(state.redirectUri);
     redirectUrl.searchParams.set("code", mobileCode);
     return reply.redirect(redirectUrl.toString());
@@ -135,6 +145,7 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
     const codeHash = hashSecret("mobile-auth", body.code);
     const mobileCode = await MobileAuthCodeModel.findOneAndUpdate({
       codeHash,
+      codeChallenge: mobileCodeChallenge(body.codeVerifier),
       consumedAt: { $exists: false },
       expiresAt: { $gt: new Date() }
     }, { $set: { consumedAt: new Date() } }, { new: true });
@@ -185,11 +196,12 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
 
 const issueSession = createAuthSession;
 
-async function createMobileAuthCode(user: UserLike): Promise<string> {
+async function createMobileAuthCode(user: UserLike, codeChallenge: string): Promise<string> {
   const code = randomBytes(32).toString("base64url");
   await MobileAuthCodeModel.create({
     codeHash: hashSecret("mobile-auth", code),
     userId: user._id,
+    codeChallenge,
     expiresAt: new Date(Date.now() + 2 * 60 * 1000)
   });
   return code;
