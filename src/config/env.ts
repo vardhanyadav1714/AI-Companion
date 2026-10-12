@@ -38,6 +38,7 @@ const envSchema = z.object({
   MONGODB_DATABASE: z.string().min(1, "MONGODB_DATABASE is required"),
 
   GOOGLE_CLIENT_ID: z.string().optional().default(""),
+  GOOGLE_WEB_CLIENT_ID: z.string().optional().default(""),
   GOOGLE_CLIENT_SECRET: z.string().optional().default(""),
 
   JWT_SECRET: z.string().min(16, "JWT_SECRET must be at least 16 characters"),

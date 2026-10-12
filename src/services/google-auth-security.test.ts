@@ -7,7 +7,7 @@ const secret = "oauth-security-test-secret-long-enough";
 const request = { headers: { host: "localhost" }, protocol: "http" } as FastifyRequest;
 const verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
 beforeAll(async () => {
-  Object.assign(process.env, { JWT_SECRET: secret, MONGODB_URI: "mongodb://localhost/test", MONGODB_DATABASE: "test", GOOGLE_CLIENT_ID: "test-client", GOOGLE_CLIENT_SECRET: "test-secret" });
+  Object.assign(process.env, { JWT_SECRET: secret, MONGODB_URI: "mongodb://localhost/test", MONGODB_DATABASE: "test", GOOGLE_CLIENT_ID: "test-client", GOOGLE_WEB_CLIENT_ID: "test-web-client", GOOGLE_CLIENT_SECRET: "test-secret" });
   auth = await import("./google-auth.js");
 });
 afterEach(() => vi.unstubAllGlobals());
@@ -38,6 +38,14 @@ it("rejects extra segments, malformed signed payloads, expiry and unsafe redirec
     expect(() => auth.verifyOAuthState(state)).toThrow();
   }
 });
+it("accepts the explicitly configured web audience and rejects unrelated clients", async () => {
+  const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ aud: "test-web-client", sub: "web-sub", email: "web@example.invalid", email_verified: true })));
+  vi.stubGlobal("fetch", fetchMock);
+  await expect(auth.verifyGoogleIdToken("web-token")).resolves.toMatchObject({ sub: "web-sub" });
+  fetchMock.mockResolvedValue(new Response(JSON.stringify({ aud: "untrusted-client", sub: "web-sub", email: "web@example.invalid", email_verified: true })));
+  await expect(auth.verifyGoogleIdToken("untrusted-token")).rejects.toThrow("audience");
+});
+
 it("sends the server verifier and verifies Google's returned nonce", async () => {
   const state = auth.verifyOAuthState(start().searchParams.get("state")!);
   const fetchMock = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify({ id_token: "verified-token" })))

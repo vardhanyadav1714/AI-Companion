@@ -464,3 +464,10 @@ and support@merigf.com. It retains typed DELETE confirmation.
 
 Reference: https://www.rfc-editor.org/rfc/rfc7636 and
 https://developers.google.com/identity/openid-connect/openid-connect
+
+`GOOGLE_WEB_CLIENT_ID` optionally authorizes a separate, explicitly configured
+web ID-token audience for the website/deletion page. Set the website's public
+`GOOGLE_CLIENT_ID` to this same value. The deletion page prefers the web client;
+native sign-in and the server OAuth redirect flow retain the existing
+`GOOGLE_CLIENT_ID` and secret. Register merigf.com and api.merigf.com as JavaScript
+origins on the web client. Unrelated OAuth audiences remain rejected.

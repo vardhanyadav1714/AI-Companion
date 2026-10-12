@@ -102,7 +102,8 @@ export async function verifyGoogleIdToken(idToken: string, expectedNonce?: strin
   if (expectedNonce && payload.nonce !== expectedNonce) {
     throw AppError.badRequest("Google sign-in nonce does not match");
   }
-  if (payload.aud !== env.GOOGLE_CLIENT_ID || !payload.sub || !payload.email) {
+  const audiences = [env.GOOGLE_CLIENT_ID, env.GOOGLE_WEB_CLIENT_ID].filter(Boolean);
+  if (!payload.aud || !audiences.includes(payload.aud) || !payload.sub || !payload.email) {
     throw AppError.badRequest("Google ID token audience is invalid");
   }
   const emailVerified = payload.email_verified === true || payload.email_verified === "true";

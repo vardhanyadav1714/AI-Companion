@@ -386,7 +386,7 @@ function accountDeletionHtml(nonce: string): string {
   </main>
 
   <script nonce="${nonce}">
-    const config = { googleClientId: ${JSON.stringify(env.GOOGLE_CLIENT_ID)} };
+    const config = { googleClientId: ${JSON.stringify(env.GOOGLE_WEB_CLIENT_ID || env.GOOGLE_CLIENT_ID)} };
     let deletionToken = "";
 
     const statusBox = document.getElementById("status");
