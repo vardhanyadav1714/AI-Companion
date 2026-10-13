@@ -62,6 +62,12 @@ it("blocks creates when onboarding/adult verification fails", async () => {
   expect((await send("POST", "/companions", body)).statusCode).toBe(403);
   expect(await Model.countDocuments()).toBe(0);
 });
+it.each(["anaya", "meera", "zoya", "tara", "isha", "leena", "noor", "sana", "maya", "kiara", "aditi", "rhea"])("accepts the curated %s portrait without changing character identity", async name => {
+  const response = await send("POST", "/companions", { ...body, avatarId: `portrait_${name}` });
+  expect(response.statusCode).toBe(200);
+  expect(response.json().data.avatarId).toBe(`portrait_${name}`);
+  await expect(resolve(auth.userId, response.json().data.id)).resolves.toMatchObject({ name: "Asha", customData: { name: "Asha", age: 25 } });
+});
 it("enforces the ten-character limit under concurrent creates", async () => {
   const results = await Promise.all(Array.from({ length: 14 }, () => send("POST", "/companions", body)));
   expect(results.filter(r => r.statusCode === 200)).toHaveLength(10);

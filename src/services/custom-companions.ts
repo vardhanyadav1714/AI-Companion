@@ -6,7 +6,9 @@ import { getCompanionPersona, type CompanionPersona } from "./companion-personas
 export const customCompanionSchema = z.object({
   name: z.string().trim().min(1).max(40).refine(value => !/[\x00-\x1f\x7f]/.test(value)),
   age: z.number().int().min(18).max(100),
-  avatarId: z.enum(["eva", "riya", "mira", "aria", "sera", "nova"]),
+  avatarId: z.enum(["eva", "riya", "mira", "aria", "sera", "nova",
+    "portrait_anaya", "portrait_meera", "portrait_zoya", "portrait_tara", "portrait_isha", "portrait_leena",
+    "portrait_noor", "portrait_sana", "portrait_maya", "portrait_kiara", "portrait_aditi", "portrait_rhea"]),
   traits: z.array(z.enum(["Caring", "Playful", "Calm", "Witty", "Creative", "Confident", "Curious", "Supportive"])).min(1).max(4)
     .refine(values => new Set(values).size === values.length),
   interests: z.string().trim().max(200).default(""),
