@@ -10,6 +10,7 @@ import { UserModel } from "../models/user.model.js";
 import { EmailCodeModel } from "../models/email-code.model.js";
 import { MobileAuthCodeModel } from "../models/mobile-auth-code.model.js";
 import { UserOperationModel } from "../models/user-operation.model.js";
+import { CustomCompanionModel } from "../models/custom-companion.model.js";
 
 export type MongoHealth = {
   connected: boolean;
@@ -33,6 +34,7 @@ export async function connectMongoDB(logger: FastifyBaseLogger): Promise<void> {
   await EmailCodeModel.createIndexes();
   await MobileAuthCodeModel.createIndexes();
   await UserOperationModel.createIndexes();
+  await CustomCompanionModel.createIndexes();
 
   logger.info(
     {

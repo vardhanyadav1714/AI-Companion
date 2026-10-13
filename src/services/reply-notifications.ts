@@ -1,6 +1,7 @@
 import type { FastifyBaseLogger } from "fastify";
 import { MessageModel } from "../models/message.model.js";
 import { getCompanionPersona } from "./companion-personas.js";
+import { resolveCompanion } from "./custom-companions.js";
 import { sendPushToUser, pushErrorCode, type PushSendResult } from "./notifications.js";
 
 export async function notifyCompanionReply(input: {
@@ -9,7 +10,7 @@ export async function notifyCompanionReply(input: {
   let delivery: PushSendResult;
   try {
     delivery = await sendPushToUser(input.userId, {
-      title: getCompanionPersona(input.companionId).name, body: input.content.slice(0, 400)
+      title: (input.companionId.startsWith("custom_") ? await resolveCompanion(input.userId, input.companionId, true) : getCompanionPersona(input.companionId)).name, body: input.content.slice(0, 400)
     }, { kind: "reply", conversationId: input.conversationId, companionId: input.companionId, messageId: input.messageId });
   } catch (error) {
     delivery = { sent: 0, failed: 1, prunedTokens: 0, errorCodes: [pushErrorCode(error)] };

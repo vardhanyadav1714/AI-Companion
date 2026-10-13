@@ -332,6 +332,7 @@ function accountDeletionHtml(nonce: string): string {
       </p>
       <ul class="data-list" aria-label="Data deleted">
         <li>Profile details such as name, email, and avatar URL</li>
+        <li>Your private custom companion profiles, including archived characters</li>
         <li>Chat conversations, messages, and voice transcript text stored in Eva</li>
         <li>Companion memories stored in MongoDB and Mem0/Qdrant when configured</li>
         <li>AI content reports, OTP records, mobile auth codes, and local subscription records</li>

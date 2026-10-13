@@ -17,6 +17,7 @@ import { serializeMessage, type MessageLike } from "../utils/message-response.js
 import { getPrivateMediaReference } from "../services/media-storage.js";
 import { notifyCompanionReply } from "../services/reply-notifications.js";
 import { claimChatRequest, completeChatRequest } from "../services/chat-request.js";
+import { resolveCompanion } from "../services/custom-companions.js";
 
 type ConversationLike = {
   _id: { toString(): string };
@@ -59,7 +60,7 @@ export async function registerConversationRoutes(app: FastifyInstance): Promise<
   app.post("/", async (request: FastifyRequest) => {
     const authed = await requireAuth(request);
     const body = conversationCreateSchema.parse(request.body);
-    const companion = getCompanionPersona(body.companionId);
+    const companion = await resolveCompanion(authed.auth.userId, body.companionId);
     const replyStyle = getCompanionReplyStyle(body.personalityMode);
     const conversation = await ConversationModel.create({
       userId: authed.auth.userId,
@@ -98,10 +99,10 @@ export async function registerConversationRoutes(app: FastifyInstance): Promise<
     const conversationId = getConversationId(request);
     const body = messageCreateSchema.parse(request.body);
     const conversation = await ensureConversation(authed.auth.userId, conversationId);
-    const requestedCompanion = getCompanionPersona(body.companionId);
+    const requestedCompanion = await resolveCompanion(authed.auth.userId, body.companionId);
     const replyStyle = getCompanionReplyStyle(body.personalityMode);
     if (conversation.companionId !== requestedCompanion.id) {
-      const conversationCompanion = getCompanionPersona(conversation.companionId);
+      const conversationCompanion = await resolveCompanion(authed.auth.userId, conversation.companionId, true);
       throw AppError.badRequest(
         `This conversation belongs to ${conversationCompanion.name}. Start a new chat to switch companions.`
       );
@@ -142,7 +143,8 @@ export async function registerConversationRoutes(app: FastifyInstance): Promise<
         memories,
         companionId,
         replyStyle.id,
-        authed.auth.user?.name
+        authed.auth.user?.name,
+        requestedCompanion
       );
     const userMessageId = new mongoose.Types.ObjectId();
     onRollback(() => MessageModel.deleteOne({ _id: userMessageId, userId: authed.auth.userId }).exec());

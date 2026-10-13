@@ -16,6 +16,7 @@ import { deleteMemoriesForUser } from "./companion-memory.js";
 import { deleteMediaForUser } from "./media-storage.js";
 import { AuthSessionModel } from "../models/auth-session.model.js";
 import { UserOperationModel } from "../models/user-operation.model.js";
+import { CustomCompanionModel } from "../models/custom-companion.model.js";
 
 export type AccountDeletionResult = {
   userId: string;
@@ -85,6 +86,7 @@ export async function deleteAccountData(
   ]);
 
   await UserProfileModel.deleteMany({ userId });
+  await CustomCompanionModel.deleteMany({ userId });
   await ChatRequestModel.deleteMany({ userId });
   await UserOperationModel.deleteMany({ userId });
   const userResult = await UserModel.deleteOne({ _id: userId });

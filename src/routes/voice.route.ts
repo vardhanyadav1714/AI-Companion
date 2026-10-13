@@ -20,6 +20,7 @@ import { notifyCompanionReply } from "../services/reply-notifications.js";
 import { validateVoiceDuration, reserveVoiceAllowance, acquireVoiceLease } from "../services/voice-policy.js";
 import { claimChatRequest, completeChatRequest } from "../services/chat-request.js";
 import { ChatRequestModel } from "../models/chat-request.model.js";
+import { resolveCompanion } from "../services/custom-companions.js";
 
 type ConversationLike = {
   _id: { toString(): string };
@@ -48,7 +49,8 @@ export async function registerVoiceRoutes(app: FastifyInstance): Promise<void> {
     const existingConversationId = body.conversationId
       ? await ensureConversation(authed.auth.userId, body.conversationId, body.companionId)
       : null;
-    const companionId = getCompanionPersona(body.companionId).id;
+    const companion = await resolveCompanion(authed.auth.userId, body.companionId);
+    const companionId = companion.id;
     const claim = await claimChatRequest(authed.auth.userId, body.requestId, { kind: "voice", ...body });
     if (claim?.response) return claim.response;
     let releaseLease: (() => Promise<void>) | undefined;
@@ -89,7 +91,8 @@ export async function registerVoiceRoutes(app: FastifyInstance): Promise<void> {
         memories,
         companionId,
         replyStyle.id,
-        authed.auth.user?.name
+        authed.auth.user?.name,
+        companion
       );
     const speech = await synthesizeCompanionSpeech(reply);
       if (env.MEDIA_STORAGE_ENABLED) {
@@ -189,7 +192,7 @@ async function createConversation(
   companionId: string,
   personalityMode: string
 ): Promise<string> {
-  const companion = getCompanionPersona(companionId);
+  const companion = await resolveCompanion(userId, companionId);
   const replyStyle = getCompanionReplyStyle(personalityMode);
   const conversation = await ConversationModel.create({
     userId,
@@ -218,9 +221,9 @@ async function ensureConversation(
   if (!conversation) {
     throw AppError.notFound("Conversation not found");
   }
-  const requestedCompanion = getCompanionPersona(requestedCompanionId);
+  const requestedCompanion = await resolveCompanion(userId, requestedCompanionId);
   if (conversation.companionId !== requestedCompanion.id) {
-    const conversationCompanion = getCompanionPersona(conversation.companionId);
+    const conversationCompanion = await resolveCompanion(userId, conversation.companionId, true);
     throw AppError.badRequest(
       `This conversation belongs to ${conversationCompanion.name}. Start a new chat to switch companions.`
     );

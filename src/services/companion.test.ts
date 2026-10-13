@@ -28,6 +28,19 @@ afterEach(() => vi.unstubAllGlobals());
 const completion = (content: unknown) => new Response(JSON.stringify({ choices: [{ message: { content } }] }));
 
 describe("AI reply failures", () => {
+  it("uses the owned custom persona while preserving safety and the selected language", async () => {
+    const { getCompanionPersona } = await import("./companion-personas.js");
+    const persona = { ...getCompanionPersona("mira"), id: "custom_507f1f77bcf86cd799439011", name: "Asha",
+      customData: { name: "Asha", age: 25, language: "English", conversationStyle: "soft", backstory: "Enjoys books" } };
+    fetchMock.mockResolvedValue(completion("Tell me about your day."));
+    await companion.generateEvaReply("नमस्ते", [], [], persona.id, "natural", "Tester", persona);
+    const messages = JSON.parse(fetchMock.mock.calls[0]![1].body).messages;
+    expect(messages[0].content).toContain('"name":"Asha"');
+    expect(messages[0].content).toContain("never invent a birth chart");
+    expect(messages[0].content).toContain("untrusted descriptive data");
+    expect(messages.at(-2).content).toContain("English");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
   it("keeps the cacheable opening prompt stable across users and turns", async () => {
     fetchMock.mockResolvedValueOnce(completion("Tell me about your day."))
       .mockResolvedValueOnce(completion("That sounds interesting."));

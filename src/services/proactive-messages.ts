@@ -184,6 +184,8 @@ async function sendProactiveMessageToUser(
 
   const operationId = await beginUserOperation(userId);
   try {
+    // Custom characters only reply to user-initiated chats; never use Eva's fallback persona.
+    if (conversation.companionId.startsWith("custom_")) return "skipped";
     const companion = getCompanionPersona(conversation.companionId);
     const replyStyle = getCompanionReplyStyle(readReplyStyleId(conversation));
     const history: CompanionChatMessage[] = [...recent]

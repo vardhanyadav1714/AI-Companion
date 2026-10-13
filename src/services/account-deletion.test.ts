@@ -49,3 +49,11 @@ it("retains the blocked account for retry if external memory cleanup fails", asy
   expect(await Session.countDocuments({ userId: record._id })).toBe(0);
   await expect(deletion(record._id.toString())).resolves.toMatchObject({ deleted: { user: 1 } });
 });
+it("deletes private character definitions along with the account", async () => {
+  const record = await user();
+  const { CustomCompanionModel } = await import("../models/custom-companion.model.js");
+  await CustomCompanionModel.create({ userId: record._id, slot: 0, name: "Private", age: 24, avatarId: "eva",
+    traits: ["Caring"], language: "Automatic", conversationStyle: "natural" });
+  await deletion(record._id.toString());
+  expect(await CustomCompanionModel.countDocuments({ userId: record._id })).toBe(0);
+});

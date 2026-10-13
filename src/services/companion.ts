@@ -8,7 +8,7 @@ import {
   replyViolatesGuardrails
 } from "./companion-guardrails.js";
 import { formatMemoriesForPrompt, type CompanionMemory } from "./companion-memory.js";
-import { buildCompanionPersonaPrompt } from "./companion-personas.js";
+import { buildCompanionPersonaPrompt, type CompanionPersona } from "./companion-personas.js";
 import {
   buildNearestLanguageInstruction,
   buildTurnControlPrompt,
@@ -117,7 +117,8 @@ export async function generateEvaReply(
   memories: CompanionMemory[] = [],
   companionId = "eva",
   personalityMode = "natural",
-  userName?: string
+  userName?: string,
+  resolvedPersona?: CompanionPersona
 ): Promise<string> {
   const guardrailReply = buildGuardrailReply(content, history);
   if (guardrailReply) return guardrailReply;
@@ -129,7 +130,8 @@ export async function generateEvaReply(
       memories,
       companionId,
       personalityMode,
-      userName
+      userName,
+      resolvedPersona
     );
   }
   throw AppError.serviceUnavailable("AI replies are temporarily unavailable. Please try again shortly.", {
@@ -143,15 +145,19 @@ async function tryOpenAICompatibleReply(
   memories: CompanionMemory[],
   companionId: string,
   personalityMode: string,
-  userName?: string
+  userName?: string,
+  resolvedPersona?: CompanionPersona
 ): Promise<string> {
-  const mode = inferResponseLanguageMode(content, history);
-  const languageInstruction = buildNearestLanguageInstruction(content, history);
+  const preferredLanguage = resolvedPersona?.customData?.language;
+  const languageSeed = preferredLanguage === "English" ? "Please reply in English" : preferredLanguage === "Hindi"
+    ? "Please reply in Hindi" : preferredLanguage === "Hinglish" ? "Please reply in Hinglish" : null;
+  const mode = inferResponseLanguageMode(languageSeed ?? content, history);
+  const languageInstruction = buildNearestLanguageInstruction(languageSeed ?? content, history);
   const recentHistory = boundedChatHistory(history, env.AI_HISTORY_MESSAGES, env.AI_HISTORY_MAX_CHARACTERS);
   const systemPrompt = [
     baseSystemPrompt,
     buildSafetySystemPrompt(),
-    buildCompanionPersonaPrompt(companionId, personalityMode)
+    buildCompanionPersonaPrompt(companionId, personalityMode, resolvedPersona)
   ].join("\n\n");
   const turnContext = [
     buildTurnControlPrompt(content, history),
@@ -178,7 +184,7 @@ async function tryOpenAICompatibleReply(
   // Script direction is a hard rule, always enforced: Devanagari in ->
   // Devanagari out, Tamil in -> Tamil out, Latin in -> Latin out. One strict
   // retry fixes violations without depending on AI_REPLY_RETRY_ENABLED.
-  const scriptFix = scriptFixNeeded(content, firstReply);
+  const scriptFix = languageSeed ? null : scriptFixNeeded(content, firstReply);
   if (scriptFix) {
     const fixedReply = await requestChatCompletion(
       [
