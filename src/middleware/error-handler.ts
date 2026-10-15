@@ -25,16 +25,17 @@ export function registerErrorHandler(app: FastifyInstance): void {
 
 function handleError(error: unknown, request: FastifyRequest, reply: FastifyReply): FastifyReply {
   if (error instanceof AppError) {
+    const details = error.statusCode >= 500 ? safeProviderDiagnostics(error.details) : error.details;
     request.log.warn(
       {
         code: error.code,
         statusCode: error.statusCode,
-        details: error.details
+        ...(error.statusCode >= 500 ? { details } : {})
       },
       error.message
     );
 
-    return reply.status(error.statusCode).send(failure(error.code, error.message, error.details));
+    return reply.status(error.statusCode).send(failure(error.code, error.message, details));
   }
 
   if (error instanceof ZodError) {
@@ -78,6 +79,15 @@ function handleError(error: unknown, request: FastifyRequest, reply: FastifyRepl
       env.NODE_ENV === "production" ? undefined : { message: getErrorMessage(error) }
     )
   );
+}
+
+function safeProviderDiagnostics(details: unknown): unknown {
+  if (!details || typeof details !== "object") return undefined;
+  const value = details as { reason?: unknown; upstreamStatus?: unknown };
+  const reason = typeof value.reason === "string" && /^[A-Z0-9_]{1,64}$/.test(value.reason) ? value.reason : undefined;
+  const upstreamStatus = Number.isInteger(value.upstreamStatus) && Number(value.upstreamStatus) >= 100 && Number(value.upstreamStatus) <= 599
+    ? value.upstreamStatus : undefined;
+  return reason || upstreamStatus ? { ...(reason ? { reason } : {}), ...(upstreamStatus ? { upstreamStatus } : {}) } : undefined;
 }
 
 function isFastifyValidationError(error: unknown): error is { validation: unknown } {

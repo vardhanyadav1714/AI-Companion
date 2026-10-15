@@ -10,11 +10,11 @@ import {
   replyViolatesGuardrails
 } from "./companion-guardrails.js";
 import {
-  formatMemoriesForPrompt,
   getRelevantMemories,
   type CompanionMemory
 } from "./companion-memory.js";
 import { requestChatCompletion, type CompanionChatMessage } from "./companion.js";
+import { buildUserPromptContext } from "./user-prompt-context.js";
 import {
   buildCompanionPersonaPrompt,
   getCompanionPersona,
@@ -306,14 +306,13 @@ async function tryAiProactiveReply(input: {
   const systemPrompt = [
     proactiveIdentityPrompt(),
     buildSafetySystemPrompt(),
-    buildCompanionPersonaPrompt(input.companionId, input.personalityMode),
-    formatMemoriesForPrompt(input.memories)
+    buildCompanionPersonaPrompt(input.companionId, input.personalityMode)
   ]
     .filter(Boolean)
     .join("\n\n");
 
   const task = [
-    `Context: ${input.userName} has not messaged you for about ${input.inactiveHours} hours.`,
+    `Context: The user has not messaged you for about ${input.inactiveHours} hours.`,
     "Write ONE short opening message from the companion to restart this chat naturally.",
     "Rules:",
     "- 1-2 short sentences, under 30 words total.",
@@ -329,6 +328,7 @@ async function tryAiProactiveReply(input: {
   const reply = await requestChatCompletion(
     [
       { role: "system", content: systemPrompt },
+      ...(input.memories.length || input.userName.trim() ? [{ role: "user" as const, content: buildUserPromptContext(input.userName, input.memories) }] : []),
       ...input.history.slice(-env.AI_HISTORY_MESSAGES),
       { role: "system", content: buildNearestLanguageInstruction(lastUserContent, input.history) },
       { role: "user", content: task }

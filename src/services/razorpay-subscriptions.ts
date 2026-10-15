@@ -114,16 +114,15 @@ async function razorpayRequest<T>(
     },
     ...(body === undefined ? {} : { body: JSON.stringify(body) })
   });
-  const text = await response.text();
-  const data = text ? parseJson(text) : {};
-
   if (!response.ok) {
+    await response.body?.cancel();
     throw AppError.serviceUnavailable("Razorpay subscription request failed", {
-      statusCode: response.status,
-      response: data
+      reason: "RAZORPAY_PROVIDER_HTTP_ERROR",
+      upstreamStatus: response.status
     });
   }
-
+  const text = await response.text();
+  const data = text ? parseJson(text) : {};
   return data as T;
 }
 

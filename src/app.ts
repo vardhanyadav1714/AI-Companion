@@ -9,10 +9,11 @@ import { registerRoutes } from "./routes/index.js";
 import type { AuthenticatedRequest } from "./middleware/auth.js";
 import { finishUserOperation } from "./services/user-operation.js";
 import { requestLogFields } from "./utils/request-log.js";
+import { trustedProxySetting } from "./utils/trusted-proxies.js";
 
 export async function buildApp(): Promise<FastifyInstance> {
   const app = Fastify({
-    trustProxy: env.TRUST_PROXY,
+    trustProxy: trustedProxySetting(env.TRUST_PROXY_CIDRS, env.TRUST_PROXY, env.NODE_ENV === "production"),
     logger: {
       level: env.LOG_LEVEL,
       serializers: { req: requestLogFields },

@@ -7,7 +7,8 @@ import {
   buildSafetySystemPrompt,
   replyViolatesGuardrails
 } from "./companion-guardrails.js";
-import { formatMemoriesForPrompt, type CompanionMemory } from "./companion-memory.js";
+import type { CompanionMemory } from "./companion-memory.js";
+import { buildUserPromptContext } from "./user-prompt-context.js";
 import { buildCompanionPersonaPrompt, type CompanionPersona } from "./companion-personas.js";
 import {
   buildNearestLanguageInstruction,
@@ -159,19 +160,15 @@ async function tryOpenAICompatibleReply(
     buildSafetySystemPrompt(),
     buildCompanionPersonaPrompt(companionId, personalityMode, resolvedPersona)
   ].join("\n\n");
-  const turnContext = [
-    buildTurnControlPrompt(content, history),
-    formatMemoriesForPrompt(memories),
-    userName?.trim()
-      ? `The user's real name is "${userName.trim()}". If the user asks your name or their own, use it naturally and warmly. Otherwise use the name only occasionally — at most once every few replies — never in every message.`
-      : ""
-  ]
-    .filter(Boolean)
-    .join("\n\n");
+  const turnContext = buildTurnControlPrompt(content, history);
+  const profileContext: ChatMessage[] = userName?.trim() || memories.length
+    ? [{ role: "user", content: buildUserPromptContext(userName, memories) }]
+    : [];
 
   const messages: ChatMessage[] = [
     { role: "system", content: systemPrompt },
     ...(turnContext ? [{ role: "system" as const, content: turnContext }] : []),
+    ...profileContext,
     ...recentHistory,
     { role: "system", content: languageInstruction },
     { role: "user", content }
@@ -190,6 +187,7 @@ async function tryOpenAICompatibleReply(
       [
         { role: "system", content: systemPrompt },
         ...(turnContext ? [{ role: "system" as const, content: turnContext }] : []),
+        ...profileContext,
         ...recentHistory,
         {
           role: "system",
@@ -228,6 +226,7 @@ async function tryOpenAICompatibleReply(
     [
       { role: "system", content: systemPrompt },
       ...(turnContext ? [{ role: "system" as const, content: turnContext }] : []),
+      ...profileContext,
       ...recentHistory,
       {
         role: "system",

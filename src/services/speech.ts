@@ -66,10 +66,10 @@ async function transcribeWithGroq(audioBase64: string, mimeType: string): Promis
   });
 
   if (!response.ok) {
-    const body = await response.text().catch(() => "");
+    await response.body?.cancel();
     throw AppError.serviceUnavailable("Speech transcription failed", {
-      statusCode: response.status,
-      body: body.slice(0, 500)
+      reason: "STT_PROVIDER_HTTP_ERROR",
+      upstreamStatus: response.status
     });
   }
 
@@ -100,10 +100,10 @@ async function synthesizeWithOpenAI(text: string): Promise<CompanionSpeech> {
   });
 
   if (!response.ok) {
-    const body = await response.text().catch(() => "");
+    await response.body?.cancel();
     throw AppError.serviceUnavailable("Speech synthesis failed", {
-      statusCode: response.status,
-      body: body.slice(0, 500)
+      reason: "TTS_PROVIDER_HTTP_ERROR",
+      upstreamStatus: response.status
     });
   }
 

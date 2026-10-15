@@ -20,3 +20,22 @@ it("preserves rate-limit and body-size statuses without exposing framework detai
     expect((await app.inject({ method: "POST", url: "/body", payload: { text: "x".repeat(100) } })).statusCode).toBe(413);
   } finally { await app.close(); }
 });
+
+it("never returns raw upstream diagnostics from operational server errors", async () => {
+  process.env.JWT_SECRET = "http-error-test-secret-long-enough";
+  process.env.MONGODB_URI = "mongodb://localhost/test";
+  process.env.MONGODB_DATABASE = "test";
+  const { registerErrorHandler } = await import("./error-handler.js");
+  const { AppError } = await import("../errors/app-error.js");
+  const app = Fastify();
+  registerErrorHandler(app);
+  app.get("/upstream", async () => { throw AppError.serviceUnavailable("Please retry", {
+    reason: "PROVIDER_HTTP_ERROR", upstreamStatus: 502, body: "private transcript", response: { token: "private token" }
+  }); });
+  try {
+    const response = await app.inject("/upstream");
+    expect(response.statusCode).toBe(503);
+    expect(response.body).not.toContain("private");
+    expect(response.json().error.details).toEqual({ reason: "PROVIDER_HTTP_ERROR", upstreamStatus: 502 });
+  } finally { await app.close(); }
+});

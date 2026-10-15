@@ -133,10 +133,10 @@ function ensureSarvamConfigured(): void {
 }
 
 async function sarvamRequestError(response: Response, fallback: string): Promise<AppError> {
-  const body = await response.text().catch(() => "");
+  await response.body?.cancel();
   return AppError.serviceUnavailable(fallback, {
-    statusCode: response.status,
-    body: body.slice(0, 500)
+    reason: "SPEECH_PROVIDER_HTTP_ERROR",
+    upstreamStatus: response.status
   });
 }
 
