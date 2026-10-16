@@ -3,9 +3,10 @@ import { beforeAll, beforeEach, expect, it, vi } from "vitest";
 import type * as confirmationModule from "./payment-confirmation.route.js";
 import type * as errorModule from "../middleware/error-handler.js";
 
-const mocks = vi.hoisted(() => ({ existing: vi.fn(), claim: vi.fn(), update: vi.fn(), entitlement: vi.fn(), cache: vi.fn(), push: vi.fn(), email: vi.fn() }));
+const mocks = vi.hoisted(() => ({ existing: vi.fn(), claim: vi.fn(), update: vi.fn(), entitlement: vi.fn(), cache: vi.fn(), push: vi.fn(), email: vi.fn(), aggregate: vi.fn(), recent: vi.fn() }));
 vi.mock("../models/payment-confirmation.model.js", () => ({ PaymentConfirmationModel: {
-  findOne: () => ({ lean: mocks.existing }), findOneAndUpdate: mocks.claim, updateOne: mocks.update
+  findOne: () => ({ lean: mocks.existing }), findOneAndUpdate: mocks.claim, updateOne: mocks.update,
+  aggregate: mocks.aggregate, find: () => ({ sort: () => ({ limit: () => ({ select: () => ({ lean: mocks.recent }) }) }) })
 } }));
 vi.mock("../models/user.model.js", () => ({ UserModel: { findById: () => ({ lean: async () => ({ email: "test@example.com", name: "Tester" }) }) } }));
 vi.mock("../services/subscriptions-client.js", () => ({
@@ -34,6 +35,8 @@ beforeEach(() => {
   mocks.claim.mockResolvedValue({ updatedAt: new Date() });
   mocks.entitlement.mockResolvedValue({ ...data });
   mocks.push.mockResolvedValue({ sent: 1, failed: 0, prunedTokens: 0 });
+  mocks.aggregate.mockResolvedValue([]);
+  mocks.recent.mockResolvedValue([]);
 });
 async function send(payload = data) {
   const app = Fastify();
@@ -75,6 +78,33 @@ it("returns success without repeating a completed receipt", async () => {
 it("sends a receipt email for a captured Razorpay payment", async () => {
   expect((await send()).statusCode).toBe(200);
   expect(mocks.email).toHaveBeenCalledTimes(1);
+});
+
+it("receipts a completed one-cycle purchase while its paid access remains valid", async () => {
+  const payload = { ...data, status: "completed", amount: 100 };
+  mocks.entitlement.mockResolvedValue(payload);
+  expect((await send(payload)).statusCode).toBe(200);
+  expect(mocks.email).toHaveBeenCalledWith("test@example.com", expect.objectContaining({ amount: 100 }));
+});
+
+it("does not send a success email for a zero-amount state notification", async () => {
+  expect((await send({ ...data, amount: 0 })).statusCode).toBe(200);
+  expect(mocks.email).not.toHaveBeenCalled();
+});
+
+it("counts captured positive Razorpay receipts, including completed single-cycle plans, not state callbacks", async () => {
+  const app = Fastify();
+  errors(app);
+  await register(app);
+  try {
+    const r = await app.inject({ url: "/internal/payments/report?days=1", headers: { authorization: "Bearer test-only-confirmation-token" } });
+    expect(r.statusCode).toBe(200);
+    expect(r.json().data.revenueScope).toBe("captured_razorpay_confirmations");
+    for (const [pipeline] of mocks.aggregate.mock.calls) {
+      expect(pipeline[0].$match).toMatchObject({ "payload.provider": "razorpay", "payload.amount": { $gt: 0 },
+        "payload.status": { $in: ["active", "completed"] }, "payload.eventType": { $regex: "captured|charged" } });
+    }
+  } finally { await app.close(); }
 });
 
 it("does not send a payment-success email for a refund notice", async () => {

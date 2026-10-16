@@ -122,7 +122,7 @@ export async function registerPaymentConfirmationRoutes(app: FastifyInstance): P
       let emailStatus = "skipped";
       const user = await UserModel.findById(data.userId)
         .lean<{ email?: string; name?: string } | null>();
-      if (user?.email && data.provider === "razorpay" && data.active && data.status === "active" && !data.notification && /captured|charged/.test(data.eventType)) {
+      if (user?.email && data.provider === "razorpay" && data.active && ["active", "completed"].includes(data.status) && data.amount > 0 && !data.notification && /captured|charged/.test(data.eventType)) {
         try {
           await sendPaymentSuccessEmail(user.email, {
             name: user.name || "there",
@@ -160,9 +160,12 @@ export async function registerPaymentConfirmationRoutes(app: FastifyInstance): P
       .object({ days: z.coerce.number().int().min(1).max(365).default(30) })
       .parse(request.query ?? {});
     const since = new Date(Date.now() - query.days * 24 * 60 * 60 * 1000);
+    const receiptFilter = { status: "completed", createdAt: { $gte: since }, "payload.active": true,
+      "payload.provider": "razorpay", "payload.status": { $in: ["active", "completed"] }, "payload.amount": { $gt: 0 },
+      "payload.eventType": { $regex: "captured|charged" }, "payload.notification": { $exists: false } };
 
     const totalsAggregate = await PaymentConfirmationModel.aggregate([
-      { $match: { status: "completed", createdAt: { $gte: since }, "payload.active": true, "payload.status": "active", "payload.notification": { $exists: false } } },
+      { $match: receiptFilter },
       {
         $group: {
           _id: null,
@@ -172,7 +175,7 @@ export async function registerPaymentConfirmationRoutes(app: FastifyInstance): P
       }
     ]);
     const byProviderPlan = await PaymentConfirmationModel.aggregate([
-      { $match: { status: "completed", createdAt: { $gte: since }, "payload.active": true, "payload.status": "active", "payload.notification": { $exists: false } } },
+      { $match: receiptFilter },
       {
         $group: {
           _id: { provider: "$payload.provider", planId: "$payload.planId", currency: "$payload.currency" },
@@ -183,7 +186,7 @@ export async function registerPaymentConfirmationRoutes(app: FastifyInstance): P
       { $sort: { revenue: -1 } }
     ]);
     const byEventType = await PaymentConfirmationModel.aggregate([
-      { $match: { status: "completed", createdAt: { $gte: since }, "payload.active": true, "payload.status": "active", "payload.notification": { $exists: false } } },
+      { $match: receiptFilter },
       {
         $group: {
           _id: { eventType: "$payload.eventType", provider: "$payload.provider" },
@@ -204,6 +207,7 @@ export async function registerPaymentConfirmationRoutes(app: FastifyInstance): P
 
     return success({
       windowDays: query.days,
+      revenueScope: "captured_razorpay_confirmations",
       totals: {
         confirmed: totalsAggregate[0]?.confirmed ?? 0,
         revenue: totalsAggregate[0]?.revenue ?? 0,
