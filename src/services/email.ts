@@ -105,7 +105,7 @@ export async function sendPaymentSuccessEmail(
       <p style="margin:4px 0">Plan: <strong>${escapeHtml(details.planId)}</strong></p>
       <p style="margin:4px 0">Amount paid: <strong>${escapeHtml(amountLabel)}</strong></p>
       ${validUntil}
-      <p>Unlimited chats, shared memory across companions, and voice notes are all unlocked.
+      <p>Premium chats, shared memory, and voice notes are active within your plan's daily fair-use allowances.
       Eva is waiting for you. 💜</p>
       <p style="color:#8a8a94;font-size:12px;margin-top:24px">
         Payment reference: ${providerLabel} · ${escapeHtml(amountLabel)}.

@@ -42,6 +42,8 @@ describe("transactional email providers", () => {
     await sendPaymentSuccessEmail("user@example.invalid", details);
     expect(payload().htmlContent).toContain("INR 499.00");
     expect(payload().htmlContent).toContain("&lt;Customer&gt;");
+    expect(payload().htmlContent).toContain("daily fair-use allowances");
+    expect(payload().htmlContent).not.toContain("Unlimited chats");
     expect(payload()).not.toHaveProperty("textContent");
   });
   it("retains Resend compatibility for rollback", async () => {

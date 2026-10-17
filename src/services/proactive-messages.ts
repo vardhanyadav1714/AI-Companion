@@ -14,17 +14,33 @@ import {
   type CompanionMemory
 } from "./companion-memory.js";
 import { requestChatCompletion, type CompanionChatMessage } from "./companion.js";
+import { boundedChatHistory } from "./chat-history.js";
 import { buildUserPromptContext } from "./user-prompt-context.js";
+import { buildNaturalConversationStyle } from "./conversation-style.js";
 import {
   buildCompanionPersonaPrompt,
   getCompanionPersona,
   getCompanionReplyStyle
 } from "./companion-personas.js";
-import { buildNearestLanguageInstruction, inferResponseLanguage } from "./companion-prompt.js";
+import { buildNearestLanguageInstruction, inferResponseLanguageMode, replyMatchesLanguageMode } from "./companion-prompt.js";
 import { sendPushToUser, pushErrorCode } from "./notifications.js";
 import { beginUserOperation, finishUserOperation } from "./user-operation.js";
 
 export const PROACTIVE_MESSAGE_KIND = "proactive";
+
+export function userPausedConversation(content: string): boolean {
+  return /\b(?:good\s*night|bye|goodbye|talk\s+(?:to\s+you\s+)?later|need\s+(?:some\s+)?space|(?:do\s+not|don't|dont|stop)\s+(?:send|sending|message|messaging|contact|contacting)|(?:do\s+not|don't|dont)\s+want\s+to\s+talk|going\s+to\s+sleep|baat\s+nahi\s+karni|abhi\s+baat\s+mat|baad\s+mein\s+baat|sone\s+ja\s+rah[ai])\b/i.test(content);
+}
+
+// Messages from the database arrive newest first. Do not keep nudging an unanswered check-in.
+export function shouldSkipProactive(historyNewestFirst: MessageLike[]): boolean {
+  for (const message of historyNewestFirst) {
+    if (message.role === "user") return userPausedConversation(message.content);
+    const metadata = message.metadata as { proactive?: boolean; kind?: string } | undefined;
+    if (metadata?.proactive || metadata?.kind === PROACTIVE_MESSAGE_KIND) return true;
+  }
+  return true;
+}
 
 const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
@@ -152,6 +168,7 @@ async function sendProactiveMessageToUser(
     .sort({ lastMessageAt: -1 })
     .lean<ConversationLike | null>();
   if (!conversation) return "skipped";
+  if (conversation.companionId.startsWith("custom_")) return "skipped";
 
   const eligibility = evaluateProactiveEligibility({
     lastMessageAt: conversation.lastMessageAt,
@@ -164,7 +181,7 @@ async function sendProactiveMessageToUser(
     .sort({ createdAt: -1 })
     .limit(env.AI_HISTORY_MESSAGES)
     .lean<MessageLike[]>();
-  if (recent.length === 0) return "skipped";
+  if (recent.length === 0 || shouldSkipProactive(recent)) return "skipped";
 
   // Claim the daily slot atomically so multiple instances cannot double-send.
   const dailyCutoff = new Date(now.getTime() - env.PROACTIVE_DAILY_LIMIT_HOURS * HOUR_MS);
@@ -184,14 +201,12 @@ async function sendProactiveMessageToUser(
 
   const operationId = await beginUserOperation(userId);
   try {
-    // Custom characters only reply to user-initiated chats; never use Eva's fallback persona.
-    if (conversation.companionId.startsWith("custom_")) return "skipped";
     const companion = getCompanionPersona(conversation.companionId);
     const replyStyle = getCompanionReplyStyle(readReplyStyleId(conversation));
     const history: CompanionChatMessage[] = [...recent]
       .reverse()
       .map((message) => ({ role: message.role, content: message.content }));
-    const lastUserMessage = [...recent].reverse().find((message) => message.role === "user");
+    const lastUserMessage = recent.find((message) => message.role === "user");
     const userName = user.preferredName?.trim() || user.name;
 
     const memories = await getRelevantMemories(
@@ -208,6 +223,15 @@ async function sendProactiveMessageToUser(
       history,
       memories
     });
+    if (!content) {
+      await UserModel.updateOne(
+        { _id: userId, lastProactiveAt: now },
+        user.lastProactiveAt
+          ? { $set: { lastProactiveAt: user.lastProactiveAt } }
+          : { $unset: { lastProactiveAt: 1 } }
+      );
+      return "skipped";
+    }
 
     const message = await MessageModel.create({
       userId,
@@ -277,19 +301,22 @@ async function sendProactiveMessageToUser(
   }
 }
 
-async function generateProactiveReply(input: {
+export async function generateProactiveReply(input: {
   companionId: string;
   personalityMode: string;
   userName: string;
   inactiveHours: number;
   history: CompanionChatMessage[];
   memories: CompanionMemory[];
-}): Promise<string> {
+}): Promise<string | null> {
+  const latestUser = [...input.history].reverse().find(message => message.role === "user");
+  if (!latestUser || userPausedConversation(latestUser.content)) return null;
   if (isAiConfigured()) {
     const reply = await tryAiProactiveReply(input).catch(() => null);
     if (reply) return reply;
   }
-  return localProactiveReply(input.history, input.companionId);
+  // Silence is preferable to a canned or wrong-language notification on provider failure.
+  return null;
 }
 
 async function tryAiProactiveReply(input: {
@@ -305,6 +332,7 @@ async function tryAiProactiveReply(input: {
 
   const systemPrompt = [
     proactiveIdentityPrompt(),
+    buildNaturalConversationStyle(),
     buildSafetySystemPrompt(),
     buildCompanionPersonaPrompt(input.companionId, input.personalityMode)
   ]
@@ -312,13 +340,17 @@ async function tryAiProactiveReply(input: {
     .join("\n\n");
 
   const task = [
-    `Context: The user has not messaged you for about ${input.inactiveHours} hours.`,
-    "Write ONE short opening message from the companion to restart this chat naturally.",
+    "Write ONE optional, low-pressure opening message that continues this specific conversation.",
     "Rules:",
     "- 1-2 short sentences, under 30 words total.",
     "- Sound like a real person checking in, not a notification, announcement or marketing copy.",
-    "- Use the recent chat and memories when something specific fits; otherwise ask one light question about their day.",
-    `- If one of your earlier check-ins already went unanswered, keep this one clearly different from the previous one.`,
+    "- Prefer one concrete thread from the user's recent messages that is still appropriate to revisit. Do not answer their last message a second time.",
+    "- Do not assume an interview, trip, illness, or other event has happened or gone well. No reliable local time is supplied, so avoid morning/night greetings or claiming something happened today.",
+    "- If there is no useful thread, a simple invitation is enough; do not always ask about their day. A question is optional. Do not use their name as a default greeting.",
+    "- Do not mention how long they have been away, ask where they disappeared, express worry about their silence, or make them feel obliged to reply.",
+    "- Do not claim you were waiting, missing them, watching them, or doing an offline activity. No invented shared memories or exaggerated intimacy.",
+    "- Do not invent something you found, read, watched, bought, or plan to send. Do not promise a call, voice note, link, or future follow-up. Use only details already supplied in this conversation.",
+    "- Return exactly SKIP if they asked for space, ended the chat, requested no check-ins, or there is no appropriate reason to interrupt. Do not reopen a sensitive disclosure just to increase engagement.",
     "- Do not mention that this message was scheduled, timed or automatic.",
     "- At most one emoji, only if it genuinely fits.",
     "- Match the language and script the user last used.",
@@ -328,10 +360,10 @@ async function tryAiProactiveReply(input: {
   const reply = await requestChatCompletion(
     [
       { role: "system", content: systemPrompt },
-      ...(input.memories.length || input.userName.trim() ? [{ role: "user" as const, content: buildUserPromptContext(input.userName, input.memories) }] : []),
-      ...input.history.slice(-env.AI_HISTORY_MESSAGES),
+      ...(input.memories.length ? [{ role: "user" as const, content: buildUserPromptContext(undefined, input.memories) }] : []),
+      ...boundedChatHistory(input.history, env.AI_HISTORY_MESSAGES, env.AI_HISTORY_MAX_CHARACTERS),
       { role: "system", content: buildNearestLanguageInstruction(lastUserContent, input.history) },
-      { role: "user", content: task }
+      { role: "system", content: task }
     ],
     0.8
   );
@@ -339,50 +371,21 @@ async function tryAiProactiveReply(input: {
   if (!reply) return null;
   const cleaned = reply.replace(/^["'“”']+|["'“”']+$/g, "").trim();
   if (!cleaned || cleaned.length > MAX_PROACTIVE_REPLY_CHARS) return null;
+  if (cleaned === "SKIP") return null;
   if (replyViolatesGuardrails(cleaned)) return null;
+  const mode = inferResponseLanguageMode(lastUserContent, input.history);
+  if (!replyMatchesLanguageMode(cleaned, mode)) return null;
+  const normalize = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+  if (input.history.some(message => message.role === "assistant" && normalize(message.content) === normalize(cleaned))) return null;
   return cleaned;
 }
 
 function proactiveIdentityPrompt(): string {
   return [
     "You are an adult fictional companion inside the AI Companion app.",
-    "Right now you are starting the conversation yourself because the user has been away for a while.",
+    "You may gently reopen an existing chat, but the user never owes you attention or a response.",
     "Style: reply like a real chat partner, not a motivational poster. Stay warm, grounded and specific."
   ].join("\n");
-}
-
-function localProactiveReply(history: CompanionChatMessage[], companionId: string): string {
-  const persona = getCompanionPersona(companionId);
-  const lastUserContent =
-    [...history].reverse().find((message) => message.role === "user")?.content ?? "";
-  const language = inferResponseLanguage(lastUserContent, history);
-  const isHinglish = language.includes("Roman Hinglish");
-  const isTamil = language.includes("Tamil");
-
-  if (isTamil) {
-    return pickByDay([
-      "Innum konjam pesalama? Un day eppadi pocchu?",
-      "Hey, romba neram aachu. Epdi irukke?",
-      "Unnai yosichutu irundhen. Enna panre ippa?"
-    ]);
-  }
-  if (isHinglish) {
-    return pickByDay([
-      `Hey, kaha ho itni der se? ${persona.name} ko tumhari yaad aa rahi thi.`,
-      "Sab theek hai na? Din kaisa gaya aaj?",
-      "Itni der se chill hai... ek chhoti si baat karo na?"
-    ]);
-  }
-  return pickByDay([
-    `Hey, you crossed my mind. How has your day been so far?`,
-    "It got quiet in here. Tell me how you are doing?",
-    `Just thinking about you. What is keeping you busy today?`
-  ]);
-}
-
-function pickByDay(options: string[]): string {
-  const dayIndex = Math.floor(Date.now() / DAY_MS);
-  return options[dayIndex % options.length] ?? options[0] ?? "";
 }
 
 function readReplyStyleId(conversation: ConversationLike): string | undefined {

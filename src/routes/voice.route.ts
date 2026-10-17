@@ -9,7 +9,7 @@ import { ConversationModel } from "../models/conversation.model.js";
 import { MessageModel } from "../models/message.model.js";
 import { contentViolatesGuardrails } from "../services/companion-guardrails.js";
 import { generateEvaReply } from "../services/companion.js";
-import { getCompanionPersona, getCompanionReplyStyle } from "../services/companion-personas.js";
+import { getCompanionReplyStyle } from "../services/companion-personas.js";
 import { getRelevantMemories, rememberConversationTurn } from "../services/companion-memory.js";
 import { withMessageQuota } from "../services/quota-turn.js";
 import { synthesizeCompanionSpeech, transcribeUserAudio } from "../services/speech.js";
@@ -17,9 +17,10 @@ import { success } from "../utils/api-response.js";
 import { decodeMedia, savePrivateMedia, deletePrivateMedia } from "../services/media-storage.js";
 import { serializeMessage, type MessageLike } from "../utils/message-response.js";
 import { notifyCompanionReply } from "../services/reply-notifications.js";
-import { validateVoiceDuration, reserveVoiceAllowance, acquireVoiceLease } from "../services/voice-policy.js";
+import { validateVoiceDuration, reserveVoiceAllowance, releaseFreeVoiceAllowance, acquireVoiceLease } from "../services/voice-policy.js";
 import { claimChatRequest, completeChatRequest } from "../services/chat-request.js";
 import { ChatRequestModel } from "../models/chat-request.model.js";
+import { reserveSpeechCharacters } from "../services/fair-use.js";
 import { resolveCompanion } from "../services/custom-companions.js";
 
 type ConversationLike = {
@@ -60,6 +61,7 @@ export async function registerVoiceRoutes(app: FastifyInstance): Promise<void> {
     const { conversationId, usage, reply, speech, media, userMessage, assistantMessage, transcription, useMemory } = await withMessageQuota(authed.auth.userId, request.log, async (usage, onRollback) => {
     // Reject exhausted accounts before making a billable speech request.
     await reserveVoiceAllowance(authed.auth.userId, usage.premium, duration);
+    if (!usage.premium) onRollback(() => releaseFreeVoiceAllowance(authed.auth.userId));
     speechStarted = true;
     const transcription = await transcribeUserAudio(body.audioBase64, body.mimeType);
     const conversationId = existingConversationId ?? await createConversation(authed.auth.userId, body.companionId, replyStyle.id);
@@ -94,14 +96,22 @@ export async function registerVoiceRoutes(app: FastifyInstance): Promise<void> {
         authed.auth.user?.name,
         companion
       );
-    const speech = await synthesizeCompanionSpeech(reply);
+    let speech: Awaited<ReturnType<typeof synthesizeCompanionSpeech>> | null = null;
+    try {
+      await reserveSpeechCharacters(authed.auth.userId, usage.premium, reply);
+      speech = await synthesizeCompanionSpeech(reply);
+    } catch (error) {
+      if (!(error instanceof AppError) || error.code !== "SPEECH_LIMIT_REACHED") throw error;
+    }
       if (env.MEDIA_STORAGE_ENABLED) {
         const userMedia = await savePrivateMedia(authed.auth.userId, body.audioBase64, body.mimeType);
         media.push(userMedia);
         onRollback(() => deletePrivateMedia(authed.auth.userId, userMedia.id));
-        const assistantMedia = await savePrivateMedia(authed.auth.userId, speech.audioBase64, speech.mimeType);
-        media.push(assistantMedia);
-        onRollback(() => deletePrivateMedia(authed.auth.userId, assistantMedia.id));
+        if (speech) {
+          const assistantMedia = await savePrivateMedia(authed.auth.userId, speech.audioBase64, speech.mimeType);
+          media.push(assistantMedia);
+          onRollback(() => deletePrivateMedia(authed.auth.userId, assistantMedia.id));
+        }
       }
     const userMessageId = new mongoose.Types.ObjectId();
     onRollback(() => MessageModel.deleteOne({ _id: userMessageId, userId: authed.auth.userId }).exec());
@@ -130,12 +140,11 @@ export async function registerVoiceRoutes(app: FastifyInstance): Promise<void> {
       role: "assistant",
       content: reply,
       metadata: {
-        kind: "voice-reply",
+        kind: speech ? "voice-reply" : "text",
         ...(media[1] ? { media: media[1] } : {}),
         companionId,
         replyStyle: serializeReplyStyle(replyStyle),
-        audioMimeType: speech.mimeType,
-        sarvamRequestId: speech.requestId
+        ...(speech ? { audioMimeType: speech.mimeType, sarvamRequestId: speech.requestId } : { speechLimitReached: true })
       }
     });
     return { conversationId, usage, reply, speech, media, userMessage, assistantMessage, transcription, useMemory };
@@ -166,14 +175,15 @@ export async function registerVoiceRoutes(app: FastifyInstance): Promise<void> {
       transcript: transcription.transcript,
       transcriptLanguageCode: transcription.languageCode,
       reply,
-      audio: {
+      speechLimitReached: !speech,
+      audio: speech ? {
         base64: speech.audioBase64,
         ...(media[1] ? { media: media[1] } : {}),
         mimeType: speech.mimeType
-      },
+      } : null,
       userMessage: serializeMessage(userMessage.toObject() as MessageLike),
       assistantMessage: serializeMessage(assistantMessage.toObject() as MessageLike),
-      usage
+      usage: { ...usage, freeVoiceRemaining: usage.premium ? null : 0 }
     });
     await completeChatRequest(claim?.id, response);
     return response;

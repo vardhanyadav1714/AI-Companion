@@ -3,6 +3,7 @@ import { AppError } from "../errors/app-error.js";
 import { SubscriptionModel } from "../models/subscription.model.js";
 import { UserModel } from "../models/user.model.js";
 import { ageFromDate } from "./users.js";
+import { fairUsePolicy, reservePremiumMessage, releasePremiumMessage } from "./fair-use.js";
 import { subscriptionsServiceEnabled, subscriptionRequest, type Entitlement } from "./subscriptions-client.js";
 
 export type MessageQuotaOverview = {
@@ -11,6 +12,9 @@ export type MessageQuotaOverview = {
   freeLimit: number;
   /** null when premium or message limits are disabled. */
   freeRemaining: number | null;
+  freeVoiceRemaining?: number | null;
+  fairUse?: ReturnType<typeof fairUsePolicy>;
+  premiumUsageDay?: string;
 };
 
 export type MessageQuotaConsumeResult = MessageQuotaOverview & {
@@ -20,12 +24,14 @@ export type MessageQuotaConsumeResult = MessageQuotaOverview & {
 export async function getQuotaOverview(userId: string): Promise<MessageQuotaOverview> {
   const premium = await isPremiumActive(userId);
   const user = await UserModel.findById(userId)
-    .select("freeMessagesUsed")
-    .lean<{ freeMessagesUsed?: number } | null>();
+    .select("freeMessagesUsed freeVoiceNotesUsed")
+    .lean<{ freeMessagesUsed?: number; freeVoiceNotesUsed?: number } | null>();
   const freeUsed = user?.freeMessagesUsed ?? 0;
 
   return {
     premium,
+    fairUse: fairUsePolicy(premium),
+    freeVoiceRemaining: premium ? null : Math.max(0, 1 - (user?.freeVoiceNotesUsed ?? 0)),
     freeUsed,
     freeLimit: env.FREE_MESSAGE_LIMIT,
     freeRemaining: premium || !env.MESSAGE_LIMIT_ENABLED ? null : Math.max(0, env.FREE_MESSAGE_LIMIT - freeUsed)
@@ -34,7 +40,7 @@ export async function getQuotaOverview(userId: string): Promise<MessageQuotaOver
 
 /**
  * Consumes one free message slot for non-premium users. Throws a 402 when the
- * free limit is exhausted. Premium users always pass without consuming.
+ * free limit is exhausted. Premium turns reserve a separate daily allowance.
  */
 export async function consumeMessageQuota(userId: string): Promise<MessageQuotaOverview> {
   await ensureAdultUser(userId);
@@ -44,8 +50,11 @@ export async function consumeMessageQuota(userId: string): Promise<MessageQuotaO
   }
 
   if (await isPremiumActive(userId)) {
+    const premiumUsageDay = await reservePremiumMessage(userId);
     return {
       premium: true,
+      premiumUsageDay,
+      fairUse: fairUsePolicy(true),
       freeUsed: 0,
       freeLimit: env.FREE_MESSAGE_LIMIT,
       freeRemaining: null
@@ -77,6 +86,10 @@ export async function consumeMessageQuota(userId: string): Promise<MessageQuotaO
 }
 
 export async function releaseMessageQuota(userId: string, usage: MessageQuotaOverview): Promise<void> {
+  if (usage.premium && usage.premiumUsageDay) {
+    await releasePremiumMessage(userId, usage.premiumUsageDay);
+    return;
+  }
   if (usage.premium || usage.freeRemaining === null) return;
   await UserModel.updateOne(
     { _id: userId, freeMessagesUsed: { $gt: 0 } },

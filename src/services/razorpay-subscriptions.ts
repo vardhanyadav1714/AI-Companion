@@ -2,6 +2,7 @@ import { Buffer } from "node:buffer";
 
 import { env } from "../config/index.js";
 import { AppError } from "../errors/app-error.js";
+import { fairUsePolicy } from "./fair-use.js";
 import type { UserDocument } from "../models/user.model.js";
 
 export type PremiumPlan = {
@@ -12,6 +13,7 @@ export type PremiumPlan = {
   currency: string;
   interval: "monthly";
   totalCount: number;
+  fairUse: ReturnType<typeof fairUsePolicy>;
 };
 
 export type RazorpaySubscription = {
@@ -35,7 +37,8 @@ export function getPremiumPlan(): PremiumPlan {
     formattedAmount: formatCurrency(amount, env.RAZORPAY_SUBSCRIPTION_CURRENCY),
     currency: env.RAZORPAY_SUBSCRIPTION_CURRENCY,
     interval: "monthly",
-    totalCount: env.RAZORPAY_SUBSCRIPTION_TOTAL_COUNT
+    totalCount: env.RAZORPAY_SUBSCRIPTION_TOTAL_COUNT,
+    fairUse: fairUsePolicy(true)
   };
 }
 

@@ -62,8 +62,15 @@ export function inferResponseLanguageMode(
 ): ResponseLanguageMode {
   const latestExplicit = explicitLanguagePreference(content);
   if (latestExplicit) return latestExplicit;
+  if (isLanguageNeutralReply(content)) {
+    const previous = [...history].reverse().find(message =>
+      message.role === "user" && !isLanguageNeutralReply(message.content)
+    );
+    if (previous) return inferResponseLanguageMode(previous.content, []);
+  }
   if (containsTamil(content)) return "tamil";
-  if (containsDevanagari(content)) return "hindi";
+  // Devanagari is also used by Marathi and Nepali; script alone is not Hindi.
+  if (containsDevanagari(content)) return "match-user";
   if (looksLikeRomanHinglish(content)) {
     return "roman-hinglish";
   }
@@ -71,13 +78,7 @@ export function inferResponseLanguageMode(
     return "english";
   }
 
-  const previousPreference = [...history]
-    .reverse()
-    .filter((message) => message.role === "user")
-    .map((message) => explicitLanguagePreference(message.content))
-    .find((language): language is ResponseLanguageMode => Boolean(language));
-
-  return previousPreference ?? "match-user";
+  return "match-user";
 }
 
 export function classifyLatestTurn(content: string): LatestTurnIntent {
@@ -146,11 +147,11 @@ function languageModeInstruction(mode: ResponseLanguageMode): string {
 function intentInstruction(intent: LatestTurnIntent): string {
   switch (intent) {
     case "criticism":
-      return "The user is criticizing Eva or saying the reply/app feels wrong. Apologize briefly, acknowledge the issue, and ask what tone/language/answer style they want. Do not respond as if they said love or sadness.";
+      return "The user is criticizing Eva or saying the reply/app feels wrong. Address the specific criticism and correct it now. A short apology is enough when warranted; ask for clarification only if the problem is unclear. Do not respond as if they said love or sadness.";
     case "language_switch":
       return "The user is changing the response language. Switch immediately and answer in that language from this turn onward.";
     case "low_mood":
-      return "The user says their mood is not good or they are hurt. Be gentle and ask one specific question about what happened.";
+      return "The user says their mood is not good or they are hurt. Respond gently to the specific situation they shared. A question is optional; do not repeat what happened if they already told you or offer unsolicited therapy.";
     case "affection":
       return "The user is expressing affection. Reply warmly in the required language, but keep it grounded and short.";
     case "default":
@@ -196,11 +197,13 @@ function isAffection(text: string): boolean {
 
 function looksLikeRomanHinglish(text: string): boolean {
   const lower = normalizeForIntent(text);
+  if (/\b(kaam|bahut|bohot|thak|gayi|gaya)\b/.test(lower) && /\b(aaj|tha|thi|hoon|hu|hai|hain|raha|rahi)\b/.test(lower)) return true;
   const markers =
     lower.match(
       /\b(ab|aaj|acha|accha|achi|acchi|achhi|batao|hai|hain|haan|han|ho|hoon|hua|hu|kaisa|kaisi|kaise|karungi|karunga|kyuki|main|mera|meri|mere|mujhe|tum|tumhara|tumhari|kya|kyu|kyun|nahi|nahin|nhi|baat|saath|dil|bekar|lagta|lagti|kar|raha|rahi|toh)\b/g
     ) ?? [];
-  if (markers.length >= 2) return true;
+  const additionalMarkers = lower.match(/\b(mein|galat|galti|thi|tha|abhi|chahiye|karni|karna|bas|yaar|baaki)\b/g) ?? [];
+  if (markers.length + additionalMarkers.length >= 2) return true;
   return (
     markers.length === 1 &&
     lower.split(" ").length <= 4 &&
@@ -214,7 +217,12 @@ function looksLikeEnglish(text: string): boolean {
   const normalized = normalizeForIntent(text);
   if (!/[a-z]/.test(normalized)) return false;
   if (/[^\sa-z0-9.,!?-]/.test(normalized)) return false;
-  return !looksLikeRomanHinglish(normalized);
+  return /\b(i|im|ive|you|your|my|the|is|are|was|were|what|how|please|today|dont|cant|feel|hello|thanks|that|this|it|sounds)\b/.test(normalized)
+    && !looksLikeRomanHinglish(normalized);
+}
+
+function isLanguageNeutralReply(text: string): boolean {
+  return /^(?:ok(?:ay)?|yes|no|yeah|yep|nope|h+m+|huh|oh|ah|haha|lol|hi|hey|hello|thanks|thank you|good|nice|sure)[.!?,\s]*$/i.test(text.trim());
 }
 
 function containsTamil(text: string): boolean {

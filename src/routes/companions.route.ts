@@ -5,8 +5,16 @@ import { CustomCompanionModel } from "../models/custom-companion.model.js";
 import { customCompanionSchema, customCompanionObjectId, serializeCustomCompanion, type CustomCompanionRecord } from "../services/custom-companions.js";
 import { success } from "../utils/api-response.js";
 import { ensureAdultUser } from "../services/message-quota.js";
+import { companionPersonas } from "../services/companion-personas.js";
+import { companionStories } from "../services/companion-stories.js";
 
 export async function registerCompanionRoutes(app: FastifyInstance): Promise<void> {
+  app.get("/catalog", async () => success(companionPersonas.map(persona => {
+    const story = companionStories[persona.id as keyof typeof companionStories];
+    return { id: persona.id, name: persona.name, fictional: true, age: story.age, city: story.city,
+      title: story.title, backstory: story.backstory, interests: story.interests,
+      photos: [`/images/companions/models/model_${persona.id}_real_v3.png`, `/images/companions/galleries/${story.galleryAsset}.webp`] };
+  })));
   app.get("/", async request => {
     const { auth } = await requireAuth(request);
     const records = await CustomCompanionModel.find({ userId: auth.userId }).sort({ createdAt: 1 }).lean<CustomCompanionRecord[]>();

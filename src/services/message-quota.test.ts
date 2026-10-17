@@ -1,5 +1,9 @@
 import { beforeAll, beforeEach, expect, it, vi } from "vitest";
 import type * as quotaModule from "./message-quota.js";
+import type { env as Env } from "../config/index.js";
+const fairUseMocks = vi.hoisted(() => ({ reserve: vi.fn(), release: vi.fn() }));
+vi.mock("./fair-use.js", () => ({ fairUsePolicy: () => ({ dailyMessages: 200 }),
+  reservePremiumMessage: fairUseMocks.reserve, releasePremiumMessage: fairUseMocks.release }));
 
 const mocks = vi.hoisted(() => ({ update: vi.fn(), claim: vi.fn(), claimResult: vi.fn(), find: vi.fn(), entitlement: vi.fn() }));
 vi.mock("../models/user.model.js", () => ({
@@ -10,7 +14,7 @@ vi.mock("./subscriptions-client.js", () => ({
 }));
 
 let quota: typeof quotaModule;
-let env: typeof import("../config/index.js").env;
+let env: typeof Env;
 beforeAll(async () => {
   process.env.JWT_SECRET = "test-secret-that-is-long-enough";
   process.env.MONGODB_URI = "mongodb://localhost:27017/test";
@@ -20,6 +24,8 @@ beforeAll(async () => {
 });
 beforeEach(() => {
   vi.resetAllMocks();
+  fairUseMocks.reserve.mockResolvedValue("2026-10-17");
+  fairUseMocks.release.mockResolvedValue(undefined);
   env.MESSAGE_LIMIT_ENABLED = true;
   mocks.entitlement.mockResolvedValue({ active: false });
   mocks.find.mockResolvedValue({ dateOfBirth: new Date("2000-01-01") });
@@ -52,6 +58,15 @@ it("does not consume or refund free quota for premium users", async () => {
   const usage = await quota.consumeMessageQuota("user-1");
   await quota.releaseMessageQuota("user-1", usage);
   expect(mocks.update).not.toHaveBeenCalled();
+  expect(fairUseMocks.reserve).toHaveBeenCalledWith("user-1");
+  expect(fairUseMocks.release).toHaveBeenCalledWith("user-1", "2026-10-17");
+});
+
+it("rejects exhausted premium fair use without consuming a free message", async () => {
+  mocks.entitlement.mockResolvedValue({ active: true });
+  fairUseMocks.reserve.mockRejectedValueOnce(new Error("Daily fair use exhausted"));
+  await expect(quota.consumeMessageQuota("user-1")).rejects.toThrow("Daily fair use exhausted");
+  expect(mocks.claim).not.toHaveBeenCalled();
 });
 
 it("only decrements a positive counter when refunding a failed free reply", async () => {

@@ -10,6 +10,24 @@ import {
 } from "./companion-prompt.js";
 
 describe("companion prompt controls", () => {
+  it.each(["Hoy estoy agotado. No quiero consejos, solo charlar un rato contigo.",
+    "Je suis fatigue ce soir. Pas de conseils, juste un peu de compagnie.",
+    "\u0906\u091c \u092e\u0940 \u0916\u0942\u092a \u0925\u0915\u0932\u094b \u0906\u0939\u0947."])("does not force another language into English or Hindi: %s", content => {
+    expect(inferResponseLanguageMode(content, [{ role: "user", content: "Please reply in English" }])).toBe("match-user");
+  });
+  it("recognizes mixed office vocabulary as Hinglish, not English", () => {
+    expect(inferResponseLanguageMode("That sounds like customer support. Just talk normally.", [])).toBe("english");
+    expect(inferResponseLanguageMode("slides mein numbers galat the, meri hi galti thi", [])).toBe("roman-hinglish");
+    expect(inferResponseLanguageMode("abhi advice nahi chahiye bas baat karni hai", [])).toBe("roman-hinglish");
+    expect(inferResponseLanguageMode("the numbers in my slides were wrong", [])).toBe("english");
+  });
+  it.each(["ok", "hmm", "yes", "haha", "thanks!"])("keeps the conversational language for an ambiguous acknowledgement: %s", content => {
+    const history = [{ role: "user" as const, content: "aaj bahut kaam tha" },
+      { role: "assistant" as const, content: "Thak gayi hogi?" }];
+    expect(inferResponseLanguageMode(content, history)).toBe("roman-hinglish");
+    expect(inferResponseLanguageMode("Please reply in English", history)).toBe("english");
+    expect(inferResponseLanguageMode("I finished my work", history)).toBe("english");
+  });
   it("treats a bad mood message as low mood, not criticism", () => {
     const message = "mera mood toh acha nahi hai aaj";
 

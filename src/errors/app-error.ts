@@ -7,6 +7,8 @@ export type ErrorCode =
   | "AGE_RESTRICTED"
   | "ONBOARDING_REQUIRED"
   | "VOICE_LIMIT_REACHED"
+  | "FAIR_USE_LIMIT_REACHED"
+  | "SPEECH_LIMIT_REACHED"
   | "NOT_FOUND"
   | "RATE_LIMITED"
   | "REPLY_IN_PROGRESS"
@@ -50,7 +52,7 @@ export class AppError extends Error {
 
   public static messageLimitReached(freeLimit: number): AppError {
     return new AppError(
-      `You have used all ${freeLimit} free messages. Upgrade to Premium for unlimited chats.`,
+      `You have used all ${freeLimit} free messages. Premium includes a daily fair-use allowance.`,
       "MESSAGE_LIMIT_REACHED",
       402,
       { freeLimit }

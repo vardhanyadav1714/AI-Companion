@@ -49,6 +49,7 @@ const userSchema = new Schema(
       default: 0,
       min: 0
     },
+    freeVoiceNotesUsed: { type: Number, default: 0, min: 0 },
     dateOfBirth: {
       type: Date
     },
@@ -70,6 +71,7 @@ export type UserDocument = {
   emailVerifiedAt?: Date | null;
   lastProactiveAt?: Date | null;
   freeMessagesUsed?: number;
+  freeVoiceNotesUsed?: number;
   dateOfBirth?: Date | null;
   deletionRequestedAt?: Date | null;
 };
