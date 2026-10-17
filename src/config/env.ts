@@ -47,7 +47,7 @@ const envSchema = z.object({
   JWT_REFRESH_TOKEN_TTL: z.string().default("30d"),
   EMAIL_DAILY_SEND_LIMIT: z.coerce.number().int().min(1).max(100000).default(280),
   VOICE_MAX_SECONDS: z.coerce.number().int().min(5).max(120).default(60),
-  VOICE_DAILY_SECONDS_PREMIUM: z.coerce.number().int().min(60).max(7200).default(1800),
+  VOICE_BILLING_PERIOD_SECONDS_PREMIUM: z.coerce.number().int().min(60).max(7200).default(1800),
   ACCOUNT_DELETION_TOKEN_TTL: z.string().default("10m"),
 
   EMAIL_PROVIDER: z.enum(["resend", "brevo"]).default("resend"),

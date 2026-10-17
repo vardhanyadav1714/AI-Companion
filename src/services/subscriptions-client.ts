@@ -8,6 +8,7 @@ export const subscriptionsServiceEnabled = () => Boolean(env.SUBSCRIPTIONS_SERVI
 export type Entitlement = {
   active: boolean; status: string; provider: string; providerSubscriptionId: string;
   planId: string; currentEnd: string | null;
+  voiceCycleId?: string | null;
   autoRenew?: boolean; cancelAtPeriodEnd?: boolean;
 };
 
@@ -40,7 +41,8 @@ export async function cacheEntitlement(userId: string, entitlement: Entitlement)
       planId: entitlement.planId, planName: plan.name, amount: plan.amount, currency: plan.currency,
       active: entitlement.active, status: entitlement.status,
       autoRenew: entitlement.autoRenew, cancelAtPeriodEnd: entitlement.cancelAtPeriodEnd,
-      currentEnd: entitlement.currentEnd ? new Date(entitlement.currentEnd) : null, lastSyncedAt: new Date()
+      currentEnd: entitlement.currentEnd ? new Date(entitlement.currentEnd) : null, lastSyncedAt: new Date(),
+      voiceCycleId: entitlement.voiceCycleId ?? null
     } }, { upsert: true, new: true }
   );
 }

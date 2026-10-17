@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { companionStories } from "./companion-stories.js";
-import { companionPersonas } from "./companion-personas.js";
+import { buildCompanionPersonaPrompt, companionPersonas } from "./companion-personas.js";
 import Fastify from "fastify";
 
 it("keeps a distinct adult fictional biography and gallery for every preset", () => {
@@ -12,7 +12,10 @@ it("keeps a distinct adult fictional biography and gallery for every preset", ()
     expect(story.age).toBe(persona.age);
     expect(story.city).toBe(persona.bornIn);
     expect(story.backstory.length).toBeGreaterThan(350);
-    expect(story.promptBackground).toMatch(/fictional/i);
+    expect(story.backstory).not.toMatch(/fictional|in her backstory/i);
+    expect(story.promptBackground).not.toMatch(/^Fictional backstory:/i);
+    expect(buildCompanionPersonaPrompt(persona.id)).toContain("background naturally in first person");
+    expect(buildCompanionPersonaPrompt(persona.id)).toContain("answer direct identity questions honestly");
     expect(persona.background).toBe(story.promptBackground);
     expect(story.galleryAsset).toBe(`gallery_${persona.id}_01`);
   }

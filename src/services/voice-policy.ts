@@ -5,6 +5,7 @@ import { AppError } from "../errors/app-error.js";
 import { SecurityCounterModel } from "../models/security-counter.model.js";
 import { reserveSecurityBudget } from "./auth-codes.js";
 import { UserModel } from "../models/user.model.js";
+import { getVoiceBillingPeriod } from "./voice-billing-period.js";
 
 export async function validateVoiceDuration(bytes: Buffer, mimeType: string): Promise<number> {
   let seconds: number | undefined;
@@ -23,7 +24,7 @@ export async function reserveVoiceAllowance(userId: string, premium: boolean, se
       $expr: { $lt: [{ $ifNull: ["$freeVoiceNotesUsed", 0] }, 1] } },
     [{ $set: { freeVoiceNotesUsed: { $add: [{ $ifNull: ["$freeVoiceNotesUsed", 0] }, 1] } } }],
     { new: true, projection: { freeVoiceNotesUsed: 1 } }).lean();
-    if (!claim) throw new AppError("Your one free voice note has been used. Premium includes 30 minutes of voice notes per day. You can still use any remaining free text messages.", "VOICE_LIMIT_REACHED", 429);
+    if (!claim) throw new AppError("Your one free voice note has been used. Premium includes 30 minutes of voice input per billing cycle. You can still use any remaining free text messages.", "VOICE_LIMIT_REACHED", 429);
     try {
       const { day, resetsAt } = voiceDay();
       await reserveSecurityBudget(`free-voice-attempt:${userId}:${day}`, 3, resetsAt);
@@ -33,12 +34,13 @@ export async function reserveVoiceAllowance(userId: string, premium: boolean, se
     }
     return;
   }
-  const day = new Date().toISOString().slice(0, 10);
+  const period = await getVoiceBillingPeriod(userId);
   try {
-    await reserveSecurityBudget(`voice:${userId}:${day}`, env.VOICE_DAILY_SECONDS_PREMIUM,
-      new Date(Date.parse(`${day}T00:00:00Z`) + 86400_000), seconds);
+    // Keep the cycle counter beyond its expiry so grace extensions cannot refill it.
+    await reserveSecurityBudget(`voice-cycle:${userId}:${period.cycleId}`, env.VOICE_BILLING_PERIOD_SECONDS_PREMIUM,
+      new Date(period.endsAt.getTime() + 90 * 86400_000), seconds);
   } catch (error) {
-    if (error instanceof AppError && error.statusCode === 429) throw new AppError("Your daily voice allowance is used up. Text messages are still available within your plan. Voice resets at midnight UTC.", "VOICE_LIMIT_REACHED", 429);
+    if (error instanceof AppError && error.statusCode === 429) throw new AppError(`Your voice allowance for this billing cycle is used up. It renews with your next paid billing cycle; current access ends ${period.endsAt.toISOString()}. Text messages remain available within your daily limit.`, "VOICE_LIMIT_REACHED", 429);
     throw error;
   }
 }

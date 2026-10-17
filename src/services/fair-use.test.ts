@@ -1,4 +1,5 @@
-import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
+import { SubscriptionModel } from "../models/subscription.model.js";
 import mongoose from "mongoose";
 import { MongoMemoryServer } from "mongodb-memory-server";
 import type * as FairUse from "./fair-use.js";
@@ -23,6 +24,7 @@ beforeAll(async () => {
 beforeEach(async () => {
   await mongoose.connection.db!.collection("securitycounters").deleteMany({});
   await users.deleteMany({});
+  await SubscriptionModel.deleteMany({});
   env.PREMIUM_DAILY_MESSAGE_LIMIT = 3;
   env.TTS_DAILY_CHARACTERS_FREE = 4;
   env.TTS_DAILY_CHARACTERS_PREMIUM = 8;
@@ -53,13 +55,34 @@ it("restores a failed free voice note but caps repeated billable attempts", asyn
   expect((await users.findById(id).lean())?.freeVoiceNotesUsed).toBe(0);
 });
 it("caps Premium voice input at exactly 30 minutes without consuming the free trial", async () => {
-  env.VOICE_DAILY_SECONDS_PREMIUM = 1800;
+  env.VOICE_BILLING_PERIOD_SECONDS_PREMIUM = 1800;
   const user = await users.create({ email: "paid-voice@example.invalid", name: "Test" });
   const id = user._id.toString();
+  await SubscriptionModel.create({ userId: id, provider: "razorpay", providerSubscriptionId: "sub_voice", planId: "monthly", planName: "Premium", amount: 49900,
+    active: true, status: "active", currentStart: new Date(), currentEnd: new Date(Date.now() + 35 * 86400_000) });
   const attempts = await Promise.allSettled(Array.from({ length: 31 }, () => voice.reserveVoiceAllowance(id, true, 60)));
   expect(attempts.filter(result => result.status === "fulfilled")).toHaveLength(30);
   expect((await users.findById(id).lean())?.freeVoiceNotesUsed).toBe(0);
   await expect(voice.reserveVoiceAllowance(id, false, 10)).resolves.toBeUndefined();
+});
+it("does not refill Premium voice at midnight or on cancellation, but refills on renewal", async () => {
+  env.VOICE_BILLING_PERIOD_SECONDS_PREMIUM = 60;
+  const user = await users.create({ email: "cycle@example.invalid", name: "Test" });
+  const id = user._id.toString();
+  const now = Date.now();
+  const record = await SubscriptionModel.create({ userId: id, provider: "razorpay", providerSubscriptionId: "sub_cycle", planId: "monthly", planName: "Premium", amount: 49900,
+    active: true, status: "active", currentStart: new Date(now), currentEnd: new Date(now + 35 * 86400_000) });
+  await voice.reserveVoiceAllowance(id, true, 60);
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    vi.setSystemTime(now + 86400_000);
+    await expect(voice.reserveVoiceAllowance(id, true, 1)).rejects.toMatchObject({ code: "VOICE_LIMIT_REACHED" });
+    await SubscriptionModel.updateOne({ _id: record._id }, { $set: { status: "cancelled", currentEnd: new Date(now + 40 * 86400_000) } });
+    await expect(voice.reserveVoiceAllowance(id, true, 1)).rejects.toMatchObject({ code: "VOICE_LIMIT_REACHED" });
+    await SubscriptionModel.updateOne({ _id: record._id }, { $set: { status: "active", currentStart: new Date(now + 35 * 86400_000), currentEnd: new Date(now + 65 * 86400_000) } });
+    vi.setSystemTime(now + 35 * 86400_000);
+    await expect(voice.reserveVoiceAllowance(id, true, 60)).resolves.toBeUndefined();
+  } finally { vi.useRealTimers(); }
 });
 afterAll(async () => { await mongoose.disconnect(); await server?.stop(); });
 

@@ -13,7 +13,9 @@ export function fairUsePolicy(premium: boolean) {
   return {
     dailyMessages: premium ? env.PREMIUM_DAILY_MESSAGE_LIMIT : null,
     voiceNoteMaxSeconds: env.VOICE_MAX_SECONDS,
-    dailyVoiceInputSeconds: premium ? env.VOICE_DAILY_SECONDS_PREMIUM : null,
+    dailyVoiceInputSeconds: null,
+    billingPeriodVoiceInputSeconds: premium ? env.VOICE_BILLING_PERIOD_SECONDS_PREMIUM : null,
+    voiceAllowancePeriod: premium ? "billing_cycle" : "lifetime",
     lifetimeVoiceNotes: premium ? null : 1,
     dailySpeechCharacters: premium ? env.TTS_DAILY_CHARACTERS_PREMIUM : env.TTS_DAILY_CHARACTERS_FREE,
     resetsAt: dailyWindow().resetsAt.toISOString(), resetTimezone: "UTC"

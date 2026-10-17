@@ -62,6 +62,7 @@ const subscriptionSchema = new Schema(
       default: false
     },
     autoRenew: { type: Boolean, default: false },
+    voiceCycleId: { type: String, default: null },
     cancelAtPeriodEnd: { type: Boolean, default: false },
     checkoutUrl: {
       type: String,
@@ -99,6 +100,7 @@ export type SubscriptionDocument = {
   userId: unknown;
   provider: SubscriptionProvider;
   autoRenew?: boolean;
+  voiceCycleId?: string | null;
   cancelAtPeriodEnd?: boolean;
   providerSubscriptionId?: string | null;
   planId: string;
