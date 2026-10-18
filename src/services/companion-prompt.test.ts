@@ -10,6 +10,30 @@ import {
 } from "./companion-prompt.js";
 
 describe("companion prompt controls", () => {
+  it.each(["My English teacher called my story dramatic.", "I speak English at work.", "The Tamil film was great.", "I am learning Hindi."])("does not mistake a language topic for a switch request: %s", content => {
+    expect(classifyLatestTurn(content)).not.toBe("language_switch");
+    expect(inferResponseLanguageMode(content, [])).toBe("english");
+  });
+  it.each(["English please", "Please reply in English", "Can you talk in English?", "Switch to English", "English mein bolo"])("recognizes a genuine language request: %s", content => {
+    expect(classifyLatestTurn(content)).toBe("language_switch");
+    expect(inferResponseLanguageMode(content, [])).toBe("english");
+  });
+  it.each(["ab hinglish me baat karo", "abse sirf Hinglish me hi bolo", "Can we talk in Hinglish?", "Let's speak Hinglish"])("keeps conversational language-switch requests working: %s", content => {
+    expect(classifyLatestTurn(content)).toBe("language_switch");
+    expect(inferResponseLanguageMode(content, [])).toBe("roman-hinglish");
+  });
+  it.each(["fair enough haha", "okay got it", "makes sense", "sounds good"])("preserves the prior language for short acknowledgements: %s", content => {
+    expect(inferResponseLanguageMode(content, [{ role: "user", content: "mera din kharab tha" }])).toBe("roman-hinglish");
+    expect(inferResponseLanguageMode(content, [{ role: "user", content: "I burnt the toast again" }])).toBe("english");
+  });
+  it("keeps no-advice across user turns but allows an explicit request for help", () => {
+    const history = [{ role: "user" as const, content: "No advice please, just talk." },
+      { role: "assistant" as const, content: "What should I do?" },
+      { role: "user" as const, content: "The train was cancelled." }];
+    expect(buildNearestLanguageInstruction("I missed dinner too.", history)).toContain("NO ADVICE");
+    expect(buildNearestLanguageInstruction("What should I do about a refund?", history)).not.toContain("NO ADVICE");
+    expect(buildNearestLanguageInstruction("No advice please, even about what I should do.", history)).toContain("NO ADVICE");
+  });
   it("preserves actual user boundaries with a selected custom language", () => {
     const prompt = buildNearestLanguageInstruction("सलाह नहीं चाहिए", [], "English");
     expect(prompt).toContain("English only");

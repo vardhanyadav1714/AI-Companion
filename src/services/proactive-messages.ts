@@ -29,7 +29,8 @@ import { beginUserOperation, finishUserOperation } from "./user-operation.js";
 export const PROACTIVE_MESSAGE_KIND = "proactive";
 
 export function userPausedConversation(content: string): boolean {
-  return /\b(?:good\s*night|bye|goodbye|talk\s+(?:to\s+you\s+)?later|need\s+(?:some\s+)?space|(?:do\s+not|don't|dont|stop)\s+(?:send|sending|message|messaging|contact|contacting)|(?:do\s+not|don't|dont)\s+want\s+to\s+talk|going\s+to\s+sleep|baat\s+nahi\s+karni|abhi\s+baat\s+mat|baad\s+mein\s+baat|sone\s+ja\s+rah[ai])\b/i.test(content);
+  return /\b(?:good\s*night|bye|goodbye|talk\s+(?:to\s+you\s+)?later|need\s+(?:some\s+)?space|(?:do\s+not|don't|dont|stop)\s+(?:send|sending|message|messaging|contact|contacting)|(?:do\s+not|don't|dont)\s+want\s+to\s+talk|going\s+to\s+sleep|baat\s+nahi\s+karni|abhi\s+baat\s+mat|baad\s+mein\s+baat|sone\s+ja\s+rah[ai]|(?:problem solved|all sorted|thats all|that's all)[,.!\s]+(?:thanks|thank you))\b/i.test(content)
+    || /अभी बात नहीं करनी|बाद में बात|अभी मैसेज मत|இப்போது பேச வேண்டாம்|பிறகு பேசலாம்|ఇప్పుడు మాట్లాడవద్దు|తర్వాత మాట్లాడుదాం|এখন কথা বলতে চাই না|এখন মেসেজ কোরো না/u.test(content);
 }
 
 // Messages from the database arrive newest first. Do not keep nudging an unanswered check-in.

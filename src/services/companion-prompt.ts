@@ -41,7 +41,7 @@ export function buildNearestLanguageInstruction(
     `- Required language mode: ${label}`,
     `- ${languageModeInstruction(mode)}`,
     ...((!preferredLanguage || preferredLanguage === "Automatic" || (preferredLanguage === "Hindi" && /[\u0900-\u097f]/u.test(content))) && /[\u0900-\u097f\u0b80-\u0bff]/u.test(content) ? ["- Keep ordinary words in the user's native script, not transliterated Latin letters. A proper name may stay unchanged."] : []),
-    ...(/\b(?:no advice|not (?:want|looking for) advice|advice (?:nahi|nahin|nhi)|don't give (?:me )?advice)\b|सलाह नहीं|अभी सलाह मत|அறிவுரை வேண்டாம்|సలహాలు వద్దు|উপদেশ চাই না|સલાહ નથી જોઈતી/i.test(content)
+    ...(prefersConversationWithoutAdvice(content, history)
       ? ["- The user explicitly asked for NO ADVICE. Just converse about what they said. Do not tell them to rest, sit, breathe, drink, reach out, or try a solution. Do not call them bro/bhai. Immediate safety support is the only exception."] : []),
     "- Do not translate the user's message unless they ask for translation.",
     "- Do not explain this rule. Just reply naturally in the required language."
@@ -99,7 +99,11 @@ export function classifyLatestTurn(content: string): LatestTurnIntent {
 
 function explicitLanguagePreference(text: string): ResponseLanguageMode | null {
   const lower = normalizeForIntent(text);
-  if (/\b(hinglish|hinglsh|hinglishh|hindi english|hindi-english|roman hindi|hindi in english)\b/.test(lower)) {
+  const languages = "hinglish|hinglsh|hinglishh|hindi english|hindi-english|roman hindi|hindi in english|tamil|tamizh|hindi|english";
+  // A language mentioned as a topic (e.g. an English teacher) is not a command.
+  const request = new RegExp(`(?:^|[.!?]\\s*|\\b(?:please|can you|could you|can we|could we|lets)\\s+)(?:reply|respond|speak|talk|write|answer|chat|switch|use|continue)(?:\\s+\\w+){0,4}?\\s+(${languages})\\b`).exec(lower)
+    ?? new RegExp(`^(?:(?:ab|abse|sirf|bas|please)[,\\s]+)*(${languages})(?:\\s+(?:mein|me|mehi|in))?(?:\\s+hi)?\\s*(?:please|pls|only|only please|mein bolo|bolo|bolna|mein baat karo|baat karo|me reply|reply|mein reply)?[.!?\\s]*$`).exec(lower);
+  if (request && /hinglish|hinglsh|hindi english|hindi-english|roman hindi|hindi in english/.test(request[1]!)) {
     return "roman-hinglish";
   }
   if (/\b(no|not|dont|don't|stop)\s+(talking\s+|speaking\s+|replying\s+|use\s+|using\s+|in\s+)?hindi\b/.test(lower)) {
@@ -108,16 +112,28 @@ function explicitLanguagePreference(text: string): ResponseLanguageMode | null {
   if (/\b(no|not|dont|don't|stop)\s+(talking\s+|speaking\s+|replying\s+|use\s+|using\s+|in\s+)?english\b/.test(lower)) {
     return "match-user";
   }
-  if (/\b(tamil|tamizh)\b/.test(lower)) {
+  if (request && /tamil|tamizh/.test(request[1]!)) {
     return "tamil";
   }
-  if (/\b(hindi)\b/.test(lower)) {
+  if (request?.[1] === "hindi") {
     return "hindi";
   }
-  if (/\b(english)\b/.test(lower)) {
+  if (request?.[1] === "english") {
     return "english";
   }
   return null;
+}
+
+function prefersConversationWithoutAdvice(content: string, history: PromptHistoryMessage[]): boolean {
+  const noAdvice = /\b(?:no (?:\w+ )?advice|not (?:want|looking for) advice|advice (?:nahi|nahin|nhi)|(?:dont|don't|do not) give (?:me )?advice|no (?:cooking )?tips)\b|सलाह नहीं|अभी सलाह मत|सल्ला नको|அறிவுரை வேண்டாம்|సలహాలు వద్దు|উপদেশ চাই না|સલાહ નથી જોઈતી/i;
+  const asksForAdvice = /\b(?:what should i (?:do|say|try)|how (?:do|can|should) i|give me (?:some )?(?:advice|tips|suggestions)|any (?:advice|tips|suggestions)|what (?:do|would) you (?:suggest|recommend)|kya karu|kya karun|kya karna chahiye|koi (?:salah|salaah|suggestion))\b|क्या करूँ|क्या करूं|क्या करना चाहिए|सलाह दो|என்ன செய்ய|ఏం చేయాలి/i;
+  // Only user turns can establish or lift this preference; assistant guesses cannot.
+  const recent = [...history.slice(-8).filter(message => message.role === "user").map(message => message.content), content];
+  for (const message of recent.reverse()) {
+    if (noAdvice.test(message)) return true;
+    if (asksForAdvice.test(message)) return false;
+  }
+  return false;
 }
 
 export function replyMatchesLanguageMode(reply: string, mode: ResponseLanguageMode): boolean {
@@ -230,7 +246,7 @@ function looksLikeEnglish(text: string): boolean {
 }
 
 function isLanguageNeutralReply(text: string): boolean {
-  return /^(?:ok(?:ay)?|yes|no|yeah|yep|nope|h+m+|huh|oh|ah|haha|lol|hi|hey|hello|thanks|thank you|good|nice|sure)[.!?,\s]*$/i.test(text.trim());
+  return /^(?:ok(?:ay)?(?: got it)?|yes|no|yeah|yep|nope|h+m+|huh|oh|ah|haha|lol|hi|hey|hello|thanks|thank you|good|nice|sure|fair enough(?: haha)?|got it|makes sense|sounds good)[.!?,\s]*$/i.test(text.trim());
 }
 
 function containsTamil(text: string): boolean {

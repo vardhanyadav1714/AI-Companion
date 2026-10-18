@@ -62,7 +62,11 @@ describe("natural proactive messages", () => {
     "I need some space. Please do not send me check-ins.",
     "Good night, I am going to sleep now. Talk later.",
     "My father died yesterday. I do not want to talk about it anymore.",
-    "abhi baat nahi karni, baad mein baat karte hain"
+    "abhi baat nahi karni, baad mein baat karte hain",
+    "I picked the comedy novel. Problem solved, thanks!",
+    "That's all, thank you.",
+    "अभी बात नहीं करनी, बाद में बात करेंगे।",
+    "இப்போது பேச வேண்டாம், பிறகு பேசலாம்."
   ])("respects a pause without asking the model to decide: %s", async content => {
     const fetchMock = provider("This must not be sent");
     const history = [{ role: "user" as const, content }];
