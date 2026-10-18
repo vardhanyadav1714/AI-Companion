@@ -4,6 +4,7 @@ import { CustomCompanionModel } from "../models/custom-companion.model.js";
 import { getCompanionPersona, type CompanionPersona } from "./companion-personas.js";
 
 export const customCompanionSchema = z.object({
+  // eslint-disable-next-line no-control-regex -- Reject control characters in untrusted profile names.
   name: z.string().trim().min(1).max(40).refine(value => !/[\x00-\x1f\x7f]/.test(value)),
   age: z.number().int().min(18).max(100),
   avatarId: z.enum(["eva", "riya", "mira", "aria", "sera", "nova",

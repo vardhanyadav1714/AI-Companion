@@ -1,14 +1,18 @@
 import mongoose from "mongoose";
+import type { UserModel } from "../models/user.model.js";
+import type { AuthSessionModel } from "../models/auth-session.model.js";
+import type { UserOperationModel } from "../models/user-operation.model.js";
+import type { deleteAccountData } from "./account-deletion.js";
 import { MongoMemoryServer } from "mongodb-memory-server";
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({ media: vi.fn(), memory: vi.fn() }));
 vi.mock("./media-storage.js", () => ({ deleteMediaForUser: mocks.media }));
 vi.mock("./companion-memory.js", () => ({ deleteMemoriesForUser: mocks.memory }));
 let mongo: MongoMemoryServer;
-let User: typeof import("../models/user.model.js").UserModel;
-let Session: typeof import("../models/auth-session.model.js").AuthSessionModel;
-let Operation: typeof import("../models/user-operation.model.js").UserOperationModel;
-let deletion: typeof import("./account-deletion.js").deleteAccountData;
+let User: typeof UserModel;
+let Session: typeof AuthSessionModel;
+let Operation: typeof UserOperationModel;
+let deletion: typeof deleteAccountData;
 beforeAll(async () => {
   Object.assign(process.env, { JWT_SECRET: "account-deletion-test-secret-long-enough", MONGODB_URI: "mongodb://localhost/test", MONGODB_DATABASE: "test" });
   mongo = await MongoMemoryServer.create();

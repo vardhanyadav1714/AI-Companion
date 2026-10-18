@@ -9,7 +9,7 @@ import { ConversationModel } from "../models/conversation.model.js";
 import { MessageModel } from "../models/message.model.js";
 import { contentViolatesGuardrails } from "../services/companion-guardrails.js";
 import { generateEvaReply } from "../services/companion.js";
-import { getCompanionPersona, getCompanionReplyStyle } from "../services/companion-personas.js";
+import { getCompanionReplyStyle } from "../services/companion-personas.js";
 import { getRelevantMemories, rememberConversationTurn } from "../services/companion-memory.js";
 import { withMessageQuota } from "../services/quota-turn.js";
 import { success } from "../utils/api-response.js";

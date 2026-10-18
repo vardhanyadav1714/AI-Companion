@@ -1,5 +1,6 @@
 import { beforeAll, expect, it } from "vitest";
-let policy: typeof import("./voice-policy.js");
+import type * as VoicePolicy from "./voice-policy.js";
+let policy: typeof VoicePolicy;
 beforeAll(async () => {
   process.env.JWT_SECRET = "voice-policy-test-secret-long-enough";
   process.env.MONGODB_URI = "mongodb://localhost:27017/test";

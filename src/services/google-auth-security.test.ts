@@ -2,7 +2,8 @@ import { createHmac } from "node:crypto";
 import type { FastifyRequest } from "fastify";
 import { afterEach, beforeAll, expect, it, vi } from "vitest";
 
-let auth: typeof import("./google-auth.js");
+import type * as GoogleAuth from "./google-auth.js";
+let auth: typeof GoogleAuth;
 const secret = "oauth-security-test-secret-long-enough";
 const request = { headers: { host: "localhost" }, protocol: "http" } as FastifyRequest;
 const verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";

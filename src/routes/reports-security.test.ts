@@ -1,4 +1,5 @@
 import Fastify from "fastify";
+import type * as ReportModule from "../models/report.model.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({ message: vi.fn(), conversation: vi.fn(), create: vi.fn() }));
@@ -6,7 +7,7 @@ vi.mock("../middleware/auth.js", () => ({ requireAuth: async () => ({ auth: { us
 vi.mock("../models/message.model.js", () => ({ MessageModel: { findOne: mocks.message } }));
 vi.mock("../models/conversation.model.js", () => ({ ConversationModel: { findOne: mocks.conversation } }));
 vi.mock("../models/report.model.js", async importOriginal => ({
-  ...await importOriginal<typeof import("../models/report.model.js")>(),
+  ...await importOriginal<typeof ReportModule>(),
   ReportModel: { create: mocks.create }
 }));
 import { registerReportRoutes } from "./reports.route.js";

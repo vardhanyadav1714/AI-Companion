@@ -1,4 +1,6 @@
 import Fastify from "fastify";
+import type { CustomCompanionModel } from "../models/custom-companion.model.js";
+import type { resolveCompanion } from "../services/custom-companions.js";
 import mongoose from "mongoose";
 import { MongoMemoryServer } from "mongodb-memory-server";
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
@@ -10,8 +12,8 @@ vi.mock("../middleware/auth.js", () => ({ requireAuth: async (request: { headers
 vi.mock("../services/message-quota.js", () => ({ ensureAdultUser: auth.adult }));
 let mongo: MongoMemoryServer;
 let app: ReturnType<typeof Fastify>;
-let Model: typeof import("../models/custom-companion.model.js").CustomCompanionModel;
-let resolve: typeof import("../services/custom-companions.js").resolveCompanion;
+let Model: typeof CustomCompanionModel;
+let resolve: typeof resolveCompanion;
 const body = { name: "Asha", age: 25, avatarId: "mira", traits: ["Calm", "Creative"], interests: "Books", backstory: "Enjoys art.", language: "English", conversationStyle: "soft" };
 beforeAll(async () => {
   process.env.JWT_SECRET = "custom-companion-test-secret-long-enough";

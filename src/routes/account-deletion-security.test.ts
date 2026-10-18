@@ -1,4 +1,5 @@
 import Fastify from "fastify";
+import type { registerAccountDeletionRoutes } from "./account-deletion.route.js";
 import { afterEach, beforeAll, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({ find: vi.fn(), create: vi.fn(), update: vi.fn(), send: vi.fn(), reserve: vi.fn() }));
@@ -7,7 +8,7 @@ vi.mock("../models/email-code.model.js", () => ({ EmailCodeModel: { create: mock
 vi.mock("../services/email.js", () => ({ sendEmailCode: mocks.send }));
 vi.mock("../services/auth-codes.js", () => ({ reserveEmailCode: mocks.reserve, consumeEmailCode: vi.fn() }));
 vi.mock("../services/account-deletion.js", () => ({ deleteAccountData: vi.fn() }));
-let register: typeof import("./account-deletion.route.js").registerAccountDeletionRoutes;
+let register: typeof registerAccountDeletionRoutes;
 beforeAll(async () => {
   Object.assign(process.env, { JWT_SECRET: "deletion-page-test-secret-long-enough", MONGODB_URI: "mongodb://localhost/test", MONGODB_DATABASE: "test", PLAY_STORE_TEST_LOGIN_ENABLED: "true", PLAY_STORE_TEST_EMAIL: "review@example.invalid", PLAY_STORE_TEST_OTP: "123456" });
   ({ registerAccountDeletionRoutes: register } = await import("./account-deletion.route.js"));

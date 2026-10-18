@@ -1,14 +1,19 @@
 import mongoose from "mongoose";
+import type * as AuthCodes from "./auth-codes.js";
+import type * as AuthSessions from "./auth-sessions.js";
+import type { EmailCodeModel } from "../models/email-code.model.js";
+import type { AuthSessionModel } from "../models/auth-session.model.js";
+import type { UserModel } from "../models/user.model.js";
 import Fastify from "fastify";
 import { MongoMemoryServer } from "mongodb-memory-server";
 import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
 
 let mongo: MongoMemoryServer;
-let codes: typeof import("./auth-codes.js");
-let sessions: typeof import("./auth-sessions.js");
-let EmailCode: typeof import("../models/email-code.model.js").EmailCodeModel;
-let AuthSession: typeof import("../models/auth-session.model.js").AuthSessionModel;
-let User: typeof import("../models/user.model.js").UserModel;
+let codes: typeof AuthCodes;
+let sessions: typeof AuthSessions;
+let EmailCode: typeof EmailCodeModel;
+let AuthSession: typeof AuthSessionModel;
+let User: typeof UserModel;
 beforeAll(async () => {
   process.env.JWT_SECRET = "isolated-security-test-secret-long-enough";
   process.env.MONGODB_URI = "mongodb://localhost:27017/test";

@@ -1,7 +1,8 @@
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 const deleted = vi.hoisted(() => vi.fn());
 vi.mock("../models/memory.model.js", () => ({ MemoryModel: { deleteMany: deleted } }));
-let memory: typeof import("./companion-memory.js");
+import type * as CompanionMemory from "./companion-memory.js";
+let memory: typeof CompanionMemory;
 const fetchMock = vi.fn();
 beforeAll(async () => {
   Object.assign(process.env, { JWT_SECRET: "memory-deletion-test-secret-long-enough", MONGODB_URI: "mongodb://localhost/test", MONGODB_DATABASE: "test", MEMORY_ENABLED: "true", MEMORY_SERVICE_ENABLED: "true", MEMORY_SERVICE_URL: "https://memory.example.invalid", MEMORY_SERVICE_API_KEY: "isolated-test-key" });
