@@ -24,6 +24,11 @@ describe("companion memory scope", () => {
   it("keeps fact extraction bounded", () => {
     expect(extractMemoryCandidates("My name is Aman. I like books. I like films. My job is teaching.")).toHaveLength(3);
   });
+  it("does not apply a lexical threshold to semantic retrieval scores", () => {
+    const semantic = (content: string, score: number) => ({ content, score, source: "semantic" as const, kind: "general" as const, importance: 3 });
+    expect(selectPromptMemories([semantic("Relevant semantic fact", 0.61), semantic("Below semantic floor", 0.1),
+      { content: "Weak lexical match", score: 0.61, kind: "general", importance: 3 }]).map(memory => memory.content)).toEqual(["Relevant semantic fact"]);
+  });
   it("filters low-confidence memories, deduplicates, and respects the prompt budget", () => {
     const original = env.AI_MEMORY_MAX_CHARACTERS;
     env.AI_MEMORY_MAX_CHARACTERS = 200;

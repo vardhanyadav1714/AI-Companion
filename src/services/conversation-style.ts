@@ -31,3 +31,10 @@ export function repairContradictoryRecall(reply: string): string {
   // Only repair an explicit internal contradiction, not ordinary uncertain recall.
   return admitsMissing && claimsForgetting ? "You haven't told me that detail yet." : reply;
 }
+
+export function trimUnsupportedRecallScene(reply: string, hasHistory: boolean, hasMemories: boolean): string {
+  if (hasHistory || !hasMemories) return reply;
+  // A shared fact alone cannot establish a scene from an earlier conversation.
+  const scene = /[.!?]\s+(?:I remember|I recall)\b[^.!?]{0,160}\b(?:during|while|when we)\b/i.exec(reply);
+  return scene ? reply.slice(0, scene.index + 1).trim() : reply;
+}

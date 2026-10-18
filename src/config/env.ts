@@ -171,6 +171,7 @@ const envSchema = z.object({
   MEMORY_MIN_CONTENT_LENGTH: z.coerce.number().int().positive().default(12),
   TOP_K_MEMORIES: z.coerce.number().int().positive().default(5),
   MEMORY_SIMILARITY_THRESHOLD: z.coerce.number().min(0).max(1).default(0.72),
+  MEMORY_SERVICE_SIMILARITY_THRESHOLD: z.coerce.number().min(0).max(1).default(0.2),
   SUMMARY_MESSAGE_THRESHOLD: z.coerce.number().int().positive().default(30),
 
   CORS_ORIGIN: z.string().default("http://localhost:3000"),

@@ -1,7 +1,7 @@
 import { env } from "../config/index.js";
 import { AppError } from "../errors/app-error.js";
 import { boundedChatHistory } from "./chat-history.js";
-import { buildNaturalConversationStyle, repairContradictoryRecall } from "./conversation-style.js";
+import { buildNaturalConversationStyle, repairContradictoryRecall, trimUnsupportedRecallScene } from "./conversation-style.js";
 import {
   buildGuardrailReply,
   buildGuardrailReplyForUnsafeOutput,
@@ -194,7 +194,8 @@ async function tryOpenAICompatibleReply(
     { role: "system", content: languageInstruction },
     { role: "user", content }
   ];
-  const firstReply = repairContradictoryRecall(await requestChatCompletion(messages, 0.62, { onUsage }));
+  const polishReply = (reply: string) => trimUnsupportedRecallScene(repairContradictoryRecall(reply), history.length > 0, memories.length > 0);
+  const firstReply = polishReply(await requestChatCompletion(messages, 0.62, { onUsage }));
   if (firstReply && replyViolatesGuardrails(firstReply)) {
     return buildGuardrailReplyForUnsafeOutput(content, history);
   }
@@ -230,7 +231,7 @@ async function tryOpenAICompatibleReply(
       (!scriptInput || !scriptFixNeeded(scriptInput, fixedReply)) &&
       !replyViolatesGuardrails(fixedReply)
     ) {
-      return repairContradictoryRecall(fixedReply);
+      return polishReply(fixedReply);
     }
     return firstReply;
   }
@@ -269,7 +270,7 @@ async function tryOpenAICompatibleReply(
   if (replyViolatesGuardrails(retryReply)) {
     return buildGuardrailReplyForUnsafeOutput(content, history);
   }
-  return repairContradictoryRecall(retryReply);
+  return polishReply(retryReply);
 }
 
 function replyMatchesFeminineCompanionVoice(reply: string): boolean {
