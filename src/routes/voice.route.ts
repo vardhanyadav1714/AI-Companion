@@ -94,7 +94,8 @@ export async function registerVoiceRoutes(app: FastifyInstance): Promise<void> {
         companionId,
         replyStyle.id,
         authed.auth.user?.name,
-        companion
+        companion,
+        usage => request.log.info({ aiUsage: usage }, "AI generation usage")
       );
     let speech: Awaited<ReturnType<typeof synthesizeCompanionSpeech>> | null = null;
     try {

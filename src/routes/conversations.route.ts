@@ -144,7 +144,8 @@ export async function registerConversationRoutes(app: FastifyInstance): Promise<
         companionId,
         replyStyle.id,
         authed.auth.user?.name,
-        requestedCompanion
+        requestedCompanion,
+        usage => request.log.info({ aiUsage: usage }, "AI generation usage")
       );
     const userMessageId = new mongoose.Types.ObjectId();
     onRollback(() => MessageModel.deleteOne({ _id: userMessageId, userId: authed.auth.userId }).exec());

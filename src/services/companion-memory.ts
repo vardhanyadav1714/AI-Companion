@@ -522,12 +522,12 @@ function isMemoryKind(value: string): value is MemoryKind {
   );
 }
 
-function extractMemoryCandidates(content: string): MemoryCandidate[] {
+export function extractMemoryCandidates(content: string): MemoryCandidate[] {
   const normalized = normalizeContent(content);
   if (normalized.length < env.MEMORY_MIN_CONTENT_LENGTH) return [];
 
   const parts = normalized
-    .split(/[\n.!?]+/)
+    .split(/[\n.!?।]+/)
     .map((part) => part.trim())
     .filter(Boolean);
 
@@ -545,6 +545,8 @@ function extractMemoryCandidates(content: string): MemoryCandidate[] {
 
 function isWorthRemembering(value: string): boolean {
   const lower = value.toLowerCase();
+  if (/\b(?:password|passcode|otp|cvv|upi pin|api key|secret key)\b|पासवर्ड|ओटीपी|கடவுச்சொல்|పాస్‌వర్డ్/i.test(lower)) return false;
+  const regionalFact = /\b(?:mera naam|meri (?:job|naukri|pasand|birthday)|mujhe .{0,50}pasand|yaad rakh|janamdin|main .{0,50}(?:rehta|rehti|kaam))\b|मेरा नाम|मेरी (?:नौकरी|पसंद|माँ|मां|बहन|जन्म)|मुझे .{0,50}पसंद|याद रख|मैं .{0,50}(?:रहता|रहती|काम)|என் பெயர்|எனக்கு .{0,50}பிடிக்கும்|நான் .{0,50}(?:வசிக்கிறேன்|வேலை)|నా పేరు|నాకు .{0,50}ఇష్టం|నేను .{0,50}(?:ఉంటాను|పని)|আমার নাম|আমি .{0,50}(?:থাকি|কাজ)|আমার .{0,50}পছন্দ|મારું નામ|મને .{0,50}ગમે|હું .{0,50}રહું|माझे नाव|माझं नाव|मला .{0,50}आवड|ನನ್ನ ಹೆಸರು|ನನಗೆ .{0,50}ಇಷ್ಟ|എന്റെ പേര്|എനിക്ക് .{0,50}ഇഷ്ട|ਮੇਰਾ ਨਾਮ|ਮੈਨੂੰ .{0,50}ਪਸੰਦ|میرا نام|مجھے .{0,50}پسند/i;
   const memorySignals = [
     "remember",
     "my name",
@@ -580,7 +582,7 @@ function isWorthRemembering(value: string): boolean {
     "anxious"
   ];
 
-  return memorySignals.some((signal) => lower.includes(signal)) || lower.length >= 90;
+  return regionalFact.test(lower) || memorySignals.some((signal) => lower.includes(signal)) || lower.length >= 90;
 }
 
 function inferMemoryKind(value: string): MemoryKind {

@@ -24,12 +24,24 @@ type ChatMessage = {
 };
 
 type ChatCompletionResponse = {
+  usage?: { prompt_tokens?: unknown; completion_tokens?: unknown; cost?: unknown; prompt_tokens_details?: { cached_tokens?: unknown } };
   choices?: Array<{
     message?: {
       content?: string;
     };
   }>;
 };
+
+export type AiUsage = {
+  purpose: "chat" | "script-retry" | "style-retry" | "proactive";
+  model: string;
+  elapsedMs: number;
+  inputTokens: number | null;
+  outputTokens: number | null;
+  cachedTokens: number | null;
+  cost: number | null;
+};
+export type AiUsageObserver = (usage: AiUsage) => void;
 
 export type AiProviderHealth = {
   configured: boolean;
@@ -123,7 +135,8 @@ export async function generateEvaReply(
   companionId = "eva",
   personalityMode = "natural",
   userName?: string,
-  resolvedPersona?: CompanionPersona
+  resolvedPersona?: CompanionPersona,
+  onUsage?: AiUsageObserver
 ): Promise<string> {
   const guardrailReply = buildGuardrailReply(content, history);
   if (guardrailReply) return guardrailReply;
@@ -136,7 +149,8 @@ export async function generateEvaReply(
       companionId,
       personalityMode,
       userName,
-      resolvedPersona
+      resolvedPersona,
+      onUsage
     );
   }
   throw AppError.serviceUnavailable("AI replies are temporarily unavailable. Please try again shortly.", {
@@ -151,13 +165,15 @@ async function tryOpenAICompatibleReply(
   companionId: string,
   personalityMode: string,
   userName?: string,
-  resolvedPersona?: CompanionPersona
+  resolvedPersona?: CompanionPersona,
+  onUsage?: AiUsageObserver
 ): Promise<string> {
-  const preferredLanguage = resolvedPersona?.customData?.language;
+  const languageValue = resolvedPersona?.customData?.language;
+  const preferredLanguage = typeof languageValue === "string" ? languageValue : undefined;
   const languageSeed = preferredLanguage === "English" ? "Please reply in English" : preferredLanguage === "Hindi"
     ? "Please reply in Hindi" : preferredLanguage === "Hinglish" ? "Please reply in Hinglish" : null;
   const mode = inferResponseLanguageMode(languageSeed ?? content, history);
-  const languageInstruction = buildNearestLanguageInstruction(languageSeed ?? content, history);
+  const languageInstruction = buildNearestLanguageInstruction(content, history, preferredLanguage);
   const recentHistory = boundedChatHistory(history, env.AI_HISTORY_MESSAGES, env.AI_HISTORY_MAX_CHARACTERS);
   const systemPrompt = [
     baseSystemPrompt,
@@ -178,7 +194,7 @@ async function tryOpenAICompatibleReply(
     { role: "system", content: languageInstruction },
     { role: "user", content }
   ];
-  const firstReply = repairContradictoryRecall(await requestChatCompletion(messages, 0.62));
+  const firstReply = repairContradictoryRecall(await requestChatCompletion(messages, 0.62, { onUsage }));
   if (firstReply && replyViolatesGuardrails(firstReply)) {
     return buildGuardrailReplyForUnsafeOutput(content, history);
   }
@@ -186,7 +202,9 @@ async function tryOpenAICompatibleReply(
   // Script direction is a hard rule, always enforced: Devanagari in ->
   // Devanagari out, Tamil in -> Tamil out, Latin in -> Latin out. One strict
   // retry fixes violations without depending on AI_REPLY_RETRY_ENABLED.
-  const scriptFix = languageSeed ? null : scriptFixNeeded(content, firstReply);
+  const scriptInput = preferredLanguage === "Hindi" && !DEVANAGARI.test(content) ? null
+    : preferredLanguage === "English" || preferredLanguage === "Hinglish" ? languageSeed : content;
+  const scriptFix = scriptInput ? scriptFixNeeded(scriptInput, firstReply) : null;
   if (scriptFix) {
     const fixedReply = await requestChatCompletion(
       [
@@ -205,11 +223,11 @@ async function tryOpenAICompatibleReply(
         },
         { role: "user", content }
       ],
-      0.35
+      0.35, { onUsage, purpose: "script-retry" }
     ).catch(() => firstReply);
     if (
       fixedReply &&
-      !scriptFixNeeded(content, fixedReply) &&
+      (!scriptInput || !scriptFixNeeded(scriptInput, fixedReply)) &&
       !replyViolatesGuardrails(fixedReply)
     ) {
       return repairContradictoryRecall(fixedReply);
@@ -246,7 +264,7 @@ async function tryOpenAICompatibleReply(
       },
       { role: "user", content }
     ],
-    0.35
+    0.35, { onUsage, purpose: "style-retry" }
   ).catch(() => firstReply);
   if (replyViolatesGuardrails(retryReply)) {
     return buildGuardrailReplyForUnsafeOutput(content, history);
@@ -271,8 +289,10 @@ export type CompanionChatMessage = ChatMessage;
 
 export async function requestChatCompletion(
   messages: ChatMessage[],
-  temperature: number
+  temperature: number,
+  options: { purpose?: AiUsage["purpose"]; onUsage?: AiUsageObserver } = {}
 ): Promise<string> {
+  const started = Date.now();
   const base = env.AI_API_BASE_URL.trim().replace(/\/+$/, "");
   if (!getAiProviderHealth().configured) {
     throw AppError.serviceUnavailable("AI replies are temporarily unavailable. Please try again shortly.", {
@@ -304,6 +324,12 @@ export async function requestChatCompletion(
       });
     }
     const payload = (await response.json()) as ChatCompletionResponse | null;
+    const numberOrNull = (value: unknown) => typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null;
+    try {
+      options.onUsage?.({ purpose: options.purpose ?? "chat", model: env.AI_MODEL, elapsedMs: Date.now() - started,
+        inputTokens: numberOrNull(payload?.usage?.prompt_tokens), outputTokens: numberOrNull(payload?.usage?.completion_tokens),
+        cachedTokens: numberOrNull(payload?.usage?.prompt_tokens_details?.cached_tokens), cost: numberOrNull(payload?.usage?.cost) });
+    } catch { /* Metrics failures must not discard a paid reply. */ }
     const content = payload?.choices?.[0]?.message?.content;
     if (typeof content !== "string" || !content.trim()) {
       throw AppError.serviceUnavailable("AI replies are temporarily unavailable. Please try again shortly.", {

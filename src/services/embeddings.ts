@@ -120,8 +120,9 @@ function createLocalHashEmbedding(input: string): number[] {
 
 function buildTerms(input: string): string[] {
   const tokens = input
+    .normalize("NFKC")
     .toLowerCase()
-    .replace(/[^a-z0-9]+/g, " ")
+    .replace(/[^\p{L}\p{M}\p{N}]+/gu, " ")
     .split(" ")
     .map((token) => token.trim())
     .filter((token) => token.length > 1 && !STOP_WORDS.has(token));

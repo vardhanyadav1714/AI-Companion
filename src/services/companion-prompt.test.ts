@@ -10,6 +10,13 @@ import {
 } from "./companion-prompt.js";
 
 describe("companion prompt controls", () => {
+  it("preserves actual user boundaries with a selected custom language", () => {
+    const prompt = buildNearestLanguageInstruction("सलाह नहीं चाहिए", [], "English");
+    expect(prompt).toContain("English only");
+    expect(prompt).toContain("NO ADVICE");
+    expect(prompt).not.toContain("user's native script");
+    expect(buildNearestLanguageInstruction("सलाह नहीं चाहिए", [], "Hindi")).toContain("user's native script");
+  });
   it.each(["abhi advice nahi chahiye", "सलाह नहीं चाहिए", "அறிவுரை வேண்டாம்", "సలహాలు వద్దు", "উপদেশ চাই না", "સલાહ નથી જોઈતી"])("puts the no-advice preference next to the next reply: %s", content => {
     expect(buildNearestLanguageInstruction(content, [])).toContain("NO ADVICE");
   });

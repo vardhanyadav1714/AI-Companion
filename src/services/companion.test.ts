@@ -29,6 +29,25 @@ afterEach(() => vi.unstubAllGlobals());
 const completion = (content: unknown) => new Response(JSON.stringify({ choices: [{ message: { content } }] }));
 
 describe("AI reply failures", () => {
+  it("reports numeric usage without conversation content and tolerates logging failure", async () => {
+    const onUsage = vi.fn();
+    fetchMock.mockResolvedValue(new Response(JSON.stringify({ usage: { prompt_tokens: 100, completion_tokens: 20, cost: 0.0001, prompt_tokens_details: { cached_tokens: 80 }, privateField: "private" }, choices: [{ message: { content: "Hello." } }] })));
+    await companion.requestChatCompletion([{ role: "user", content: "private user message" }], 0.6, { onUsage, purpose: "script-retry" });
+    expect(onUsage).toHaveBeenCalledWith(expect.objectContaining({ purpose: "script-retry", inputTokens: 100, outputTokens: 20, cachedTokens: 80, cost: 0.0001 }));
+    expect(JSON.stringify(onUsage.mock.calls)).not.toContain("private");
+    fetchMock.mockResolvedValue(completion("Hello."));
+    expect(await companion.requestChatCompletion([], 0.6, { onUsage: () => { throw Error("logger unavailable"); } })).toBe("Hello.");
+  });
+  it("keeps fixed-language custom chat boundaries and repairs the requested script", async () => {
+    const { getCompanionPersona } = await import("./companion-personas.js");
+    const persona = { ...getCompanionPersona("mira"), id: "custom_test", customData: { language: "Hindi", name: "Asha" } };
+    fetchMock.mockResolvedValueOnce(completion("Main yahin hoon, tum baat karo."))
+      .mockResolvedValueOnce(completion("हाँ, बात करते हैं।"));
+    expect(await companion.generateEvaReply("सलाह नहीं चाहिए, बस बात करो।", [], [], persona.id, "natural", "Test", persona)).toBe("हाँ, बात करते हैं।");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const first = JSON.parse(fetchMock.mock.calls[0]![1].body).messages;
+    expect(first.at(-2).content).toContain("NO ADVICE");
+  });
   it("disables billable reasoning for OpenRouter without sending vendor fields elsewhere", async () => {
     fetchMock.mockImplementation(async () => completion("Hello."));
     env.AI_API_BASE_URL = "https://openrouter.ai/api/v1";

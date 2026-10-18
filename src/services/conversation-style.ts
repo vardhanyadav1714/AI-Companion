@@ -25,8 +25,9 @@ export function buildNaturalConversationStyle(): string {
 }
 
 export function repairContradictoryRecall(reply: string): string {
-  const admitsMissing = /\b(?:you (?:never|haven't|have not|didn't|did not) (?:told|tell|shared|share|mentioned|mention)|you haven't given me)\b/i.test(reply);
-  const claimsForgetting = /\b(?:i (?:forgot|can't remember|cannot remember)|(?:it|the (?:name|title|detail)) slipped (?:me|my mind))\b/i.test(reply);
+  const normalized = reply.replace(/[\u2018\u2019]/g, "'");
+  const admitsMissing = /\b(?:you (?:never|haven't|have not|didn't|did not) (?:told|tell|shared|share|mentioned|mention)|you haven't given me)\b/i.test(normalized);
+  const claimsForgetting = /\b(?:i (?:forgot|can't remember|cannot remember)|(?:it|the (?:name|title|detail)) slipped (?:me|my mind))\b/i.test(normalized);
   // Only repair an explicit internal contradiction, not ordinary uncertain recall.
   return admitsMissing && claimsForgetting ? "You haven't told me that detail yet." : reply;
 }

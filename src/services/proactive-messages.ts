@@ -13,7 +13,7 @@ import {
   getRelevantMemories,
   type CompanionMemory
 } from "./companion-memory.js";
-import { requestChatCompletion, type CompanionChatMessage } from "./companion.js";
+import { requestChatCompletion, type CompanionChatMessage, type AiUsageObserver } from "./companion.js";
 import { boundedChatHistory } from "./chat-history.js";
 import { buildUserPromptContext } from "./user-prompt-context.js";
 import { buildNaturalConversationStyle } from "./conversation-style.js";
@@ -221,7 +221,8 @@ async function sendProactiveMessageToUser(
       userName,
       inactiveHours: Math.round(elapsedHours(now, conversation.lastMessageAt)),
       history,
-      memories
+      memories,
+      onUsage: usage => logger.info({ aiUsage: usage }, "AI generation usage")
     });
     if (!content) {
       await UserModel.updateOne(
@@ -302,6 +303,7 @@ async function sendProactiveMessageToUser(
 }
 
 export async function generateProactiveReply(input: {
+  onUsage?: AiUsageObserver;
   companionId: string;
   personalityMode: string;
   userName: string;
@@ -320,6 +322,7 @@ export async function generateProactiveReply(input: {
 }
 
 async function tryAiProactiveReply(input: {
+  onUsage?: AiUsageObserver;
   companionId: string;
   personalityMode: string;
   userName: string;
@@ -365,7 +368,7 @@ async function tryAiProactiveReply(input: {
       { role: "system", content: buildNearestLanguageInstruction(lastUserContent, input.history) },
       { role: "system", content: task }
     ],
-    0.8
+    0.8, { purpose: "proactive", onUsage: input.onUsage }
   );
 
   if (!reply) return null;

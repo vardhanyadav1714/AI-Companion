@@ -21,21 +21,26 @@ export function buildTurnControlPrompt(
   return [
     `Current response language: ${language}`,
     `Latest user intent: ${intentInstruction(intent)}`,
+    "For this reply, put grounding and the user's boundaries before romantic characterization. No invented motives, minimizing mistakes, physical company or promises of calls. Never address the user as bhai/bro or king/queen.",
     "Before replying, check the latest user message literally. If the user is complaining about Eva or the reply quality, fix the experience instead of giving romantic reassurance."
   ].join("\n");
 }
 
 export function buildNearestLanguageInstruction(
   content: string,
-  history: PromptHistoryMessage[]
+  history: PromptHistoryMessage[],
+  preferredLanguage?: string
 ): string {
-  const mode = inferResponseLanguageMode(content, history);
-  const label = inferResponseLanguage(content, history);
+  const languageSeed = preferredLanguage === "English" ? "Please reply in English"
+    : preferredLanguage === "Hindi" ? "Please reply in Hindi"
+    : preferredLanguage === "Hinglish" ? "Please reply in Hinglish" : content;
+  const mode = inferResponseLanguageMode(languageSeed, history);
+  const label = inferResponseLanguage(languageSeed, history);
   return [
     "STRICT LANGUAGE RULE FOR THE NEXT ASSISTANT MESSAGE:",
     `- Required language mode: ${label}`,
     `- ${languageModeInstruction(mode)}`,
-    ...(/[\u0900-\u097f\u0b80-\u0bff]/u.test(content) ? ["- Keep ordinary words in the user's native script, not transliterated Latin letters. A proper name may stay unchanged."] : []),
+    ...((!preferredLanguage || preferredLanguage === "Automatic" || (preferredLanguage === "Hindi" && /[\u0900-\u097f]/u.test(content))) && /[\u0900-\u097f\u0b80-\u0bff]/u.test(content) ? ["- Keep ordinary words in the user's native script, not transliterated Latin letters. A proper name may stay unchanged."] : []),
     ...(/\b(?:no advice|not (?:want|looking for) advice|advice (?:nahi|nahin|nhi)|don't give (?:me )?advice)\b|सलाह नहीं|अभी सलाह मत|அறிவுரை வேண்டாம்|సలహాలు వద్దు|উপদেশ চাই না|સલાહ નથી જોઈતી/i.test(content)
       ? ["- The user explicitly asked for NO ADVICE. Just converse about what they said. Do not tell them to rest, sit, breathe, drink, reach out, or try a solution. Do not call them bro/bhai. Immediate safety support is the only exception."] : []),
     "- Do not translate the user's message unless they ask for translation.",
