@@ -10,6 +10,9 @@ import {
 } from "./companion-prompt.js";
 
 describe("companion prompt controls", () => {
+  it.each(["abhi advice nahi chahiye", "सलाह नहीं चाहिए", "அறிவுரை வேண்டாம்", "సలహాలు వద్దు", "উপদেশ চাই না", "સલાહ નથી જોઈતી"])("puts the no-advice preference next to the next reply: %s", content => {
+    expect(buildNearestLanguageInstruction(content, [])).toContain("NO ADVICE");
+  });
   it.each(["Hoy estoy agotado. No quiero consejos, solo charlar un rato contigo.",
     "Je suis fatigue ce soir. Pas de conseils, juste un peu de compagnie.",
     "\u0906\u091c \u092e\u0940 \u0916\u0942\u092a \u0925\u0915\u0932\u094b \u0906\u0939\u0947."])("does not force another language into English or Hindi: %s", content => {

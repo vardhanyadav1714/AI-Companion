@@ -1,7 +1,7 @@
 import { env } from "../config/index.js";
 import { AppError } from "../errors/app-error.js";
 import { boundedChatHistory } from "./chat-history.js";
-import { buildNaturalConversationStyle } from "./conversation-style.js";
+import { buildNaturalConversationStyle, repairContradictoryRecall } from "./conversation-style.js";
 import {
   buildGuardrailReply,
   buildGuardrailReplyForUnsafeOutput,
@@ -77,10 +77,12 @@ function indicRatio(text: string): number {
 
 function scriptFixNeeded(userContent: string, reply: string): string | null {
   const script = detectUserScript(userContent);
-  if (script === "devanagari" && !DEVANAGARI.test(reply)) {
+  const letters = reply.match(/\p{L}/gu) ?? [];
+  const mostlyTransliterated = letters.length > 12 && letters.filter(letter => /[a-z]/i.test(letter)).length / letters.length > 0.25;
+  if (script === "devanagari" && (!DEVANAGARI.test(reply) || mostlyTransliterated)) {
     return "The user wrote in Devanagari script. Your reply must also be in Devanagari script — Roman Hinglish is not allowed.";
   }
-  if (script === "tamil" && !TAMIL.test(reply)) {
+  if (script === "tamil" && (!TAMIL.test(reply) || mostlyTransliterated)) {
     return "The user wrote in Tamil script. Your reply must also be in Tamil script — English or Hindi is not allowed.";
   }
   // Latin-script user: a reply that is mostly Indic script has slipped the
@@ -176,7 +178,7 @@ async function tryOpenAICompatibleReply(
     { role: "system", content: languageInstruction },
     { role: "user", content }
   ];
-  const firstReply = await requestChatCompletion(messages, 0.62);
+  const firstReply = repairContradictoryRecall(await requestChatCompletion(messages, 0.62));
   if (firstReply && replyViolatesGuardrails(firstReply)) {
     return buildGuardrailReplyForUnsafeOutput(content, history);
   }
@@ -210,7 +212,7 @@ async function tryOpenAICompatibleReply(
       !scriptFixNeeded(content, fixedReply) &&
       !replyViolatesGuardrails(fixedReply)
     ) {
-      return fixedReply;
+      return repairContradictoryRecall(fixedReply);
     }
     return firstReply;
   }
@@ -249,7 +251,7 @@ async function tryOpenAICompatibleReply(
   if (replyViolatesGuardrails(retryReply)) {
     return buildGuardrailReplyForUnsafeOutput(content, history);
   }
-  return retryReply;
+  return repairContradictoryRecall(retryReply);
 }
 
 function replyMatchesFeminineCompanionVoice(reply: string): boolean {

@@ -5,6 +5,7 @@ import { z } from "zod";
 import { AppError } from "../errors/app-error.js";
 import { requireAuth } from "../middleware/auth.js";
 import { ConversationModel } from "../models/conversation.model.js";
+import { MessageModel } from "../models/message.model.js";
 import { ReportModel, reportReasons } from "../models/report.model.js";
 import { success } from "../utils/api-response.js";
 
@@ -23,7 +24,7 @@ export async function registerReportRoutes(app: FastifyInstance): Promise<void> 
   app.post("/", async (request: FastifyRequest) => {
     const authed = await requireAuth(request);
     const body = reportCreateSchema.parse(request.body);
-    const conversationId = parseOptionalObjectId(body.conversationId);
+    let conversationId = parseOptionalObjectId(body.conversationId);
     const messageId = parseOptionalObjectId(body.messageId);
 
     if (body.conversationId && !conversationId) {
@@ -31,6 +32,17 @@ export async function registerReportRoutes(app: FastifyInstance): Promise<void> 
     }
     if (body.messageId && !messageId) {
       throw AppError.badRequest("Invalid messageId");
+    }
+
+    if (messageId) {
+      const message = await MessageModel.findOne({
+        _id: messageId,
+        userId: authed.auth.userId,
+        role: "assistant",
+        ...(conversationId ? { conversationId } : {})
+      }).lean();
+      if (!message) throw AppError.notFound("Message not found");
+      conversationId = new mongoose.Types.ObjectId(String(message.conversationId));
     }
 
     if (conversationId) {
@@ -51,7 +63,7 @@ export async function registerReportRoutes(app: FastifyInstance): Promise<void> 
       reason: body.reason,
       details: body.details,
       metadata: {
-        source: "android-app"
+        source: "authenticated-client"
       }
     });
 

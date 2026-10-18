@@ -51,6 +51,10 @@ const reportSchema = new Schema(
       trim: true,
       default: ""
     },
+    reviewStatus: { type: String, enum: ["pending", "reviewed", "dismissed"], default: "pending" },
+    reviewedAt: { type: Date },
+    reviewedBy: { type: String, trim: true, maxlength: 120 },
+    reviewNote: { type: String, trim: true, maxlength: 1000 },
     metadata: {
       type: Schema.Types.Mixed,
       default: {}
@@ -62,6 +66,7 @@ const reportSchema = new Schema(
 );
 
 reportSchema.index({ userId: 1, createdAt: -1 });
+reportSchema.index({ reviewStatus: 1, createdAt: 1 });
 
 export type ReportDocument = {
   _id: { toString(): string };
@@ -71,6 +76,10 @@ export type ReportDocument = {
   companionId: string;
   reason: ReportReason;
   details: string;
+  reviewStatus?: "pending" | "reviewed" | "dismissed";
+  reviewedAt?: Date;
+  reviewedBy?: string;
+  reviewNote?: string;
   metadata?: unknown;
   createdAt: Date;
   updatedAt: Date;

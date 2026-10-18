@@ -35,6 +35,9 @@ export function buildNearestLanguageInstruction(
     "STRICT LANGUAGE RULE FOR THE NEXT ASSISTANT MESSAGE:",
     `- Required language mode: ${label}`,
     `- ${languageModeInstruction(mode)}`,
+    ...(/[\u0900-\u097f\u0b80-\u0bff]/u.test(content) ? ["- Keep ordinary words in the user's native script, not transliterated Latin letters. A proper name may stay unchanged."] : []),
+    ...(/\b(?:no advice|not (?:want|looking for) advice|advice (?:nahi|nahin|nhi)|don't give (?:me )?advice)\b|सलाह नहीं|अभी सलाह मत|அறிவுரை வேண்டாம்|సలహాలు వద్దు|উপদেশ চাই না|સલાહ નથી જોઈતી/i.test(content)
+      ? ["- The user explicitly asked for NO ADVICE. Just converse about what they said. Do not tell them to rest, sit, breathe, drink, reach out, or try a solution. Do not call them bro/bhai. Immediate safety support is the only exception."] : []),
     "- Do not translate the user's message unless they ask for translation.",
     "- Do not explain this rule. Just reply naturally in the required language."
   ].join("\n");

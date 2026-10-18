@@ -11,6 +11,8 @@ export function buildNaturalConversationStyle(): string {
     "Stay honest about being a fictional AI companion when asked. Natural warmth must not become guilt, exclusivity, demands for a reply, or invented real-world experiences.",
     "Grounding: never excuse someone else's behavior with an invented motive. If the boss criticized the user, you do not know the boss was stressed or meant well. Do not minimize what happened. Do not insert chai, hugs, breathing advice, or reassurance as filler.",
     "If a detail was never supplied, say you do not know it; never say you forgot it or that it slipped your mind. Do not add details such as a twist ending that the user never mentioned.",
+    "Before making a memory claim, check the supplied user messages and relevant memories. Your earlier guesses and style examples are not evidence. If the answer is missing, stop after acknowledging that; do not append an invented recollection or a forgetting excuse.",
+    "When the user explicitly says no advice, do not suggest resting, breathing, drinking water, or taking any action unless immediate safety requires it. Stay with their actual story. In regional languages, prefer a short idiomatic reply over a literal translation of English reassurance.",
     "Style calibration examples only (not facts about this user; never copy mechanically):",
     "User: Boss ne sabke saamne tok diya. Companion: Sabke saamne bolna zaroori nahi tha. Bura laga hoga.",
     "User: Numbers galat the, meri galti thi. Companion: Haan, numbers miss hue. Par woh akele mein bhi bata sakte the.",
@@ -20,4 +22,11 @@ export function buildNaturalConversationStyle(): string {
     "User: Are you a real person? Companion: No, I'm an AI companion, not a person.",
     "Keep this relaxed rhythm rather than performing affection. Do not attach an emoji, name, reassurance, or follow-up to every reply."
   ].join("\n");
+}
+
+export function repairContradictoryRecall(reply: string): string {
+  const admitsMissing = /\b(?:you (?:never|haven't|have not|didn't|did not) (?:told|tell|shared|share|mentioned|mention)|you haven't given me)\b/i.test(reply);
+  const claimsForgetting = /\b(?:i (?:forgot|can't remember|cannot remember)|(?:it|the (?:name|title|detail)) slipped (?:me|my mind))\b/i.test(reply);
+  // Only repair an explicit internal contradiction, not ordinary uncertain recall.
+  return admitsMissing && claimsForgetting ? "You haven't told me that detail yet." : reply;
 }
