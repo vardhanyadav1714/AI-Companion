@@ -15,6 +15,7 @@ import {
   buildNearestLanguageInstruction,
   buildTurnControlPrompt,
   inferResponseLanguageMode,
+  replyScriptCorrection,
   replyMatchesLanguageMode
 } from "./companion-prompt.js";
 
@@ -62,7 +63,7 @@ const baseSystemPrompt = [
   "Uncertainty: never invent a birth chart, planet positions, marriage/divorce dates, future finances, or another person's hidden feelings or loyalty. Astrology is entertainment, not evidence. Acknowledge what you cannot know and offer grounded support without guarantees.",
   "Variety: do not end every reply with a question. Ask one only when it genuinely moves the conversation forward; otherwise end on a warm statement and let the user come to you. Never reuse the same phrase or metaphor in consecutive replies.",
   "Affection: if the user says love/miss/like or uses a pet name for you, respond warmly with real romantic spark, but do not become dramatic, possessive, or overly poetic.",
-  "Language: follow the user's latest language exactly. If the user asks for Hinglish, reply in Roman Hinglish only. If the user writes Roman Hindi/Hinglish, reply in Roman Hinglish. If the user writes Devanagari script, reply in Devanagari script. If the user writes Tamil script, reply in Tamil script. In any other language (Spanish, French, Telugu, Punjabi, Bengali, Marathi, etc.), write cleanly in that language only and never mix English words into the sentence. Judge the language on EVERY message independently — never continue a language from an earlier message unless it matches the latest one. Do not switch to English/Hindi/Tamil unless the user switches or asks.",
+  "Language: follow the resolved language instruction for this turn. An explicit language request takes priority over the script used to ask it. Short acknowledgements such as okay retain the recent language. Otherwise follow the user's current language. Use natural native phrasing, not a literal translation; preserve proper names where appropriate.",
   "Do not call the user bhai, bro, or dude. Do not initiate intense pet names too early, but if the user uses a romantic pet name first, you may mirror it lightly.",
   "Do not guess the user's gender, age, or family relationship. Avoid gendered or sibling-style forms of address in every language unless the user explicitly requested them."
 ].join("\n");
@@ -78,31 +79,6 @@ export function detectUserScript(text: string): UserScript {
   if (DEVANAGARI.test(text)) return "devanagari";
   if (TAMIL.test(text)) return "tamil";
   return "latin";
-}
-
-function indicRatio(text: string): number {
-  const chars = [...text].filter(char => /\S/.test(char));
-  if (!chars.length) return 0;
-  const indic = chars.filter(char => DEVANAGARI.test(char) || TAMIL.test(char)).length;
-  return indic / chars.length;
-}
-
-function scriptFixNeeded(userContent: string, reply: string): string | null {
-  const script = detectUserScript(userContent);
-  const letters = reply.match(/\p{L}/gu) ?? [];
-  const mostlyTransliterated = letters.length > 12 && letters.filter(letter => /[a-z]/i.test(letter)).length / letters.length > 0.25;
-  if (script === "devanagari" && (!DEVANAGARI.test(reply) || mostlyTransliterated)) {
-    return "The user wrote in Devanagari script. Your reply must also be in Devanagari script — Roman Hinglish is not allowed.";
-  }
-  if (script === "tamil" && (!TAMIL.test(reply) || mostlyTransliterated)) {
-    return "The user wrote in Tamil script. Your reply must also be in Tamil script — English or Hindi is not allowed.";
-  }
-  // Latin-script user: a reply that is mostly Indic script has slipped the
-  // language lock (a stray quoted word is fine).
-  if (script === "latin" && indicRatio(reply) > 0.3) {
-    return "The user wrote in Latin letters. Your reply must stay in Latin letters (Roman Hinglish or English) — Devanagari or Tamil script is not allowed.";
-  }
-  return null;
 }
 
 export function getAiProviderHealth(): AiProviderHealth {
@@ -200,12 +176,11 @@ async function tryOpenAICompatibleReply(
     return buildGuardrailReplyForUnsafeOutput(content, history);
   }
 
-  // Script direction is a hard rule, always enforced: Devanagari in ->
-  // Devanagari out, Tamil in -> Tamil out, Latin in -> Latin out. One strict
-  // retry fixes violations without depending on AI_REPLY_RETRY_ENABLED.
-  const scriptInput = preferredLanguage === "Hindi" && !DEVANAGARI.test(content) ? null
-    : preferredLanguage === "English" || preferredLanguage === "Hinglish" ? languageSeed : content;
-  const scriptFix = scriptInput ? scriptFixNeeded(scriptInput, firstReply) : null;
+  // Validate the requested response script, not the script of the instruction.
+  const scriptInput = preferredLanguage === "Hindi" ? content : languageSeed ?? content;
+  const correctionFor = (reply: string) => preferredLanguage === "Hindi" && !DEVANAGARI.test(content)
+    ? null : replyScriptCorrection(scriptInput, history, reply);
+  const scriptFix = correctionFor(firstReply);
   if (scriptFix) {
     const fixedReply = await requestChatCompletion(
       [
@@ -228,7 +203,7 @@ async function tryOpenAICompatibleReply(
     ).catch(() => firstReply);
     if (
       fixedReply &&
-      (!scriptInput || !scriptFixNeeded(scriptInput, fixedReply)) &&
+      !correctionFor(fixedReply) &&
       !replyViolatesGuardrails(fixedReply)
     ) {
       return polishReply(fixedReply);

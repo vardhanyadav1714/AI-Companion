@@ -29,6 +29,36 @@ afterEach(() => vi.unstubAllGlobals());
 const completion = (content: unknown) => new Response(JSON.stringify({ choices: [{ message: { content } }] }));
 
 describe("AI reply failures", () => {
+  it.each([
+    ["Reply only in Tamil script", "\u0b9a\u0bb0\u0bbf"],
+    ["Reply only in Marathi script", "\u0920\u0940\u0915 \u0906\u0939\u0947"],
+    ["\u0a15\u0a40 \u0a39\u0a3e\u0a32 \u0a39\u0a48\u0964", "\u0a15\u0a40 \u0a39\u0a3e\u0a32 \u0a39\u0a48\u0964"]
+  ])("does not bill a redundant script retry for %s", async (content, reply) => {
+    env.AI_REPLY_RETRY_ENABLED = true;
+    fetchMock.mockImplementation(async () => completion(reply));
+    expect(await companion.generateEvaReply(content, [])).toBe(reply);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+  it("retains Tamil for okay without a second request", async () => {
+    const reply = "\u0b9a\u0bb0\u0bbf";
+    env.AI_REPLY_RETRY_ENABLED = true;
+    fetchMock.mockImplementation(async () => completion(reply));
+    await companion.generateEvaReply("okay", [{ role: "user", content: "Reply in Tamil" }]);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+  it("still repairs a genuinely wrong response script", async () => {
+    fetchMock.mockResolvedValueOnce(completion("I will speak in Tamil."))
+      .mockResolvedValueOnce(completion("\u0b9a\u0bb0\u0bbf"));
+    expect(await companion.generateEvaReply("Reply in Tamil", [])).toBe("\u0b9a\u0bb0\u0bbf");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+  it("includes gentle teasing and recent user style preferences without copying arbitrary instructions", async () => {
+    fetchMock.mockResolvedValue(completion("Fair point."));
+    await companion.generateEvaReply("normal baat karo", [{ role: "user", content: "no emojis" }]);
+    const messages = JSON.parse(fetchMock.mock.calls[0]![1].body).messages;
+    expect(messages[0].content).toContain("Gentle teasing targets the shared situation");
+    expect(messages[1].content).toContain("NO EMOJIS");
+  });
   it("reports numeric usage without conversation content and tolerates logging failure", async () => {
     const onUsage = vi.fn();
     fetchMock.mockResolvedValue(new Response(JSON.stringify({ usage: { prompt_tokens: 100, completion_tokens: 20, cost: 0.0001, prompt_tokens_details: { cached_tokens: 80 }, privateField: "private" }, choices: [{ message: { content: "Hello." } }] })));

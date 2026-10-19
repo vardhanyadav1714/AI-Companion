@@ -10,7 +10,8 @@ export type LatestTurnIntent =
   | "affection"
   | "default";
 
-export type ResponseLanguageMode = "roman-hinglish" | "tamil" | "hindi" | "english" | "match-user";
+export type ResponseLanguageMode = "roman-hinglish" | "tamil" | "hindi" | "english" | "match-user"
+  | "marathi" | "nepali" | "bengali" | "punjabi" | "telugu" | "kannada" | "malayalam" | "gujarati" | "urdu" | "arabic";
 
 export function buildTurnControlPrompt(
   content: string,
@@ -21,6 +22,7 @@ export function buildTurnControlPrompt(
   return [
     `Current response language: ${language}`,
     `Latest user intent: ${intentInstruction(intent)}`,
+    ...buildRecentStylePreferences(content, history),
     "For this reply, put grounding and the user's boundaries before romantic characterization. No invented motives, minimizing mistakes, physical company or promises of calls. Never address the user as bhai/bro or king/queen.",
     "Before replying, check the latest user message literally. If the user is complaining about Eva or the reply quality, fix the experience instead of giving romantic reassurance."
   ].join("\n");
@@ -61,6 +63,8 @@ export function inferResponseLanguage(content: string, history: PromptHistoryMes
       return "English.";
     case "match-user":
       return "Match the latest user's language and script.";
+    default:
+      return `${mode}. Use its native script and natural phrasing.`;
   }
 }
 
@@ -99,7 +103,7 @@ export function classifyLatestTurn(content: string): LatestTurnIntent {
 
 function explicitLanguagePreference(text: string): ResponseLanguageMode | null {
   const lower = normalizeForIntent(text);
-  const languages = "hinglish|hinglsh|hinglishh|hindi english|hindi-english|roman hindi|hindi in english|tamil|tamizh|hindi|english";
+  const languages = "hinglish|hinglsh|hinglishh|hindi english|hindi-english|roman hindi|hindi in english|tamil|tamizh|hindi|english|marathi|nepali|bengali|punjabi|telugu|kannada|malayalam|gujarati|urdu|arabic";
   // A language mentioned as a topic (e.g. an English teacher) is not a command.
   const request = new RegExp(`(?:^|[.!?]\\s*|\\b(?:please|can you|could you|can we|could we|lets)\\s+)(?:reply|respond|speak|talk|write|answer|chat|switch|use|continue)(?:\\s+\\w+){0,4}?\\s+(${languages})\\b`).exec(lower)
     ?? new RegExp(`^(?:(?:ab|abse|sirf|bas|please)[,\\s]+)*(${languages})(?:\\s+(?:mein|me|mehi|in))?(?:\\s+hi)?\\s*(?:please|pls|only|only please|mein bolo|bolo|bolna|mein baat karo|baat karo|me reply|reply|mein reply)?[.!?\\s]*$`).exec(lower);
@@ -120,6 +124,9 @@ function explicitLanguagePreference(text: string): ResponseLanguageMode | null {
   }
   if (request?.[1] === "english") {
     return "english";
+  }
+  if (request && ["marathi", "nepali", "bengali", "punjabi", "telugu", "kannada", "malayalam", "gujarati", "urdu", "arabic"].includes(request[1]!)) {
+    return request[1] as ResponseLanguageMode;
   }
   return null;
 }
@@ -165,6 +172,8 @@ function languageModeInstruction(mode: ResponseLanguageMode): string {
       return "Write in English only.";
     case "match-user":
       return "Match the language and script of the latest user message.";
+    default:
+      return `Write only in ${mode}, using its native script. Do not switch to English or Hindi.`;
   }
 }
 
@@ -254,7 +263,58 @@ function containsTamil(text: string): boolean {
 }
 
 function containsDevanagari(text: string): boolean {
-  return /[\u0900-\u097F]/.test(text);
+  return /\p{Script=Devanagari}/u.test(text);
+}
+
+const responseScripts = {
+  Devanagari: /\p{Script=Devanagari}/u,
+  Tamil: /\p{Script=Tamil}/u,
+  Bengali: /\p{Script=Bengali}/u,
+  Gurmukhi: /\p{Script=Gurmukhi}/u,
+  Telugu: /\p{Script=Telugu}/u,
+  Kannada: /\p{Script=Kannada}/u,
+  Malayalam: /\p{Script=Malayalam}/u,
+  Gujarati: /\p{Script=Gujarati}/u,
+  Arabic: /\p{Script=Arabic}/u,
+  Latin: /\p{Script=Latin}/u
+};
+
+export function replyScriptCorrection(content: string, history: PromptHistoryMessage[], reply: string): string | null {
+  const seed = isLanguageNeutralReply(content)
+    ? [...history].reverse().find(message => message.role === "user" && !isLanguageNeutralReply(message.content))?.content ?? content
+    : content;
+  const mode = inferResponseLanguageMode(seed, []);
+  const modeScripts: Partial<Record<ResponseLanguageMode, keyof typeof responseScripts>> = {
+    "roman-hinglish": "Latin", english: "Latin", tamil: "Tamil", marathi: "Devanagari", nepali: "Devanagari",
+    bengali: "Bengali", punjabi: "Gurmukhi", telugu: "Telugu", kannada: "Kannada", malayalam: "Malayalam",
+    gujarati: "Gujarati", urdu: "Arabic", arabic: "Arabic"
+  };
+  // Hindi in Latin letters may legitimately receive Roman Hinglish.
+  if (mode === "hindi" && !containsDevanagari(seed)) return null;
+  const script = modeScripts[mode] ?? (Object.keys(responseScripts) as Array<keyof typeof responseScripts>)
+    .find(name => responseScripts[name].test(seed));
+  if (!script) return null;
+  const letters = reply.match(/\p{L}/gu) ?? [];
+  if (!letters.length) return null;
+  const matches = letters.filter(letter => responseScripts[script].test(letter)).length;
+  return matches === 0 || (letters.length > 12 && matches / letters.length < 0.75)
+    ? `Write the reply in ${script} script as required by the resolved response language.` : null;
+}
+
+export function buildRecentStylePreferences(content: string, history: PromptHistoryMessage[]): string[] {
+  const turns = [...history.slice(-16).filter(message => message.role === "user").map(message => message.content), content];
+  let noEmoji = false;
+  let noQuestions = false;
+  for (const turn of turns) {
+    if (/\b(?:no emojis?|without emojis?|(?:don't|dont|do not|stop) (?:using|use|sending|send) emojis?|emojis? (?:mat|nahi|nahin|nhi))\b/i.test(turn)) noEmoji = true;
+    else if (/\b(?:emojis? (?:are )?(?:okay|ok|allowed|fine)|(?:use|send|add) emojis? (?:again|now))\b/i.test(turn)) noEmoji = false;
+    if (/\b(?:no (?:follow.up )?questions|(?:don't|dont|do not|stop) (?:asking|ask) (?:me )?questions|sawaal mat (?:pucho|poocho))\b/i.test(turn)) noQuestions = true;
+    else if (/\b(?:ask me (?:a |some )?questions?|questions (?:are )?(?:okay|ok|fine))\b/i.test(turn)) noQuestions = false;
+  }
+  return [
+    ...(noEmoji ? ["Recent user preference: NO EMOJIS. Keep replies emoji-free until the user changes this preference."] : []),
+    ...(noQuestions ? ["Recent user preference: do not append follow-up questions. Ask only if essential for safety or completing an explicit request."] : [])
+  ];
 }
 
 function normalizeForIntent(text: string): string {
