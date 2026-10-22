@@ -47,7 +47,7 @@ const envSchema = z.object({
   JWT_REFRESH_TOKEN_TTL: z.string().default("30d"),
   EMAIL_DAILY_SEND_LIMIT: z.coerce.number().int().min(1).max(100000).default(280),
   VOICE_MAX_SECONDS: z.coerce.number().int().min(5).max(120).default(60),
-  VOICE_BILLING_PERIOD_SECONDS_PREMIUM: z.coerce.number().int().min(60).max(7200).default(1800),
+  VOICE_BILLING_PERIOD_SECONDS_PREMIUM: z.coerce.number().int().min(60).max(7200).default(3600),
   ACCOUNT_DELETION_TOKEN_TTL: z.string().default("10m"),
 
   EMAIL_PROVIDER: z.enum(["resend", "brevo"]).default("resend"),
@@ -139,9 +139,9 @@ const envSchema = z.object({
 
   MESSAGE_LIMIT_ENABLED: z.string().default("true").transform((value) => value.toLowerCase() === "true"),
   FREE_MESSAGE_LIMIT: z.coerce.number().int().min(0).default(10),
-  PREMIUM_DAILY_MESSAGE_LIMIT: z.coerce.number().int().min(1).max(5000).default(200),
+  PREMIUM_DAILY_MESSAGE_LIMIT: z.coerce.number().int().min(1).max(5000).default(100),
   TTS_DAILY_CHARACTERS_FREE: z.coerce.number().int().min(0).max(100000).default(1000),
-  TTS_DAILY_CHARACTERS_PREMIUM: z.coerce.number().int().min(0).max(100000).default(3000),
+  TTS_BILLING_PERIOD_CHARACTERS_PREMIUM: z.coerce.number().int().min(0).max(1000000).default(10000),
   MINIMUM_USER_AGE: z.coerce.number().int().min(13).max(99).default(18),
 
   GOOGLE_PLAY_SERVICE_ACCOUNT_JSON: z.string().optional().default(""),

@@ -24,7 +24,7 @@ export async function reserveVoiceAllowance(userId: string, premium: boolean, se
       $expr: { $lt: [{ $ifNull: ["$freeVoiceNotesUsed", 0] }, 1] } },
     [{ $set: { freeVoiceNotesUsed: { $add: [{ $ifNull: ["$freeVoiceNotesUsed", 0] }, 1] } } }],
     { new: true, projection: { freeVoiceNotesUsed: 1 } }).lean();
-    if (!claim) throw new AppError("Your one free voice note has been used. Premium includes 30 minutes of voice input per billing cycle. You can still use any remaining free text messages.", "VOICE_LIMIT_REACHED", 429);
+    if (!claim) throw new AppError(`Your one free voice note has been used. Premium includes ${env.VOICE_BILLING_PERIOD_SECONDS_PREMIUM / 60} minutes of voice input per billing cycle. You can still use any remaining free text messages.`, "VOICE_LIMIT_REACHED", 429);
     try {
       const { day, resetsAt } = voiceDay();
       await reserveSecurityBudget(`free-voice-attempt:${userId}:${day}`, 3, resetsAt);

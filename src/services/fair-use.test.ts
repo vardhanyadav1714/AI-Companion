@@ -27,12 +27,12 @@ beforeEach(async () => {
   await SubscriptionModel.deleteMany({});
   env.PREMIUM_DAILY_MESSAGE_LIMIT = 3;
   env.TTS_DAILY_CHARACTERS_FREE = 4;
-  env.TTS_DAILY_CHARACTERS_PREMIUM = 8;
+  env.TTS_BILLING_PERIOD_CHARACTERS_PREMIUM = 8;
 });
-it("enforces the actual 200-message daily plan atomically", async () => {
-  env.PREMIUM_DAILY_MESSAGE_LIMIT = 200;
-  const results = await Promise.allSettled(Array.from({ length: 205 }, () => policy.reservePremiumMessage("owner")));
-  expect(results.filter(value => value.status === "fulfilled")).toHaveLength(200);
+it("enforces the actual 100-message daily plan atomically", async () => {
+  env.PREMIUM_DAILY_MESSAGE_LIMIT = 100;
+  const results = await Promise.allSettled(Array.from({ length: 105 }, () => policy.reservePremiumMessage("owner")));
+  expect(results.filter(value => value.status === "fulfilled")).toHaveLength(100);
 });
 it("allows one lifetime free voice note even under concurrent requests", async () => {
   const user = await users.create({ email: "free-voice@example.invalid", name: "Test" });
@@ -54,14 +54,14 @@ it("restores a failed free voice note but caps repeated billable attempts", asyn
   await expect(voice.reserveVoiceAllowance(id, false, 10)).rejects.toMatchObject({ code: "RATE_LIMITED" });
   expect((await users.findById(id).lean())?.freeVoiceNotesUsed).toBe(0);
 });
-it("caps Premium voice input at exactly 30 minutes without consuming the free trial", async () => {
-  env.VOICE_BILLING_PERIOD_SECONDS_PREMIUM = 1800;
+it("caps Premium voice input at exactly 60 minutes without consuming the free trial", async () => {
+  env.VOICE_BILLING_PERIOD_SECONDS_PREMIUM = 3600;
   const user = await users.create({ email: "paid-voice@example.invalid", name: "Test" });
   const id = user._id.toString();
   await SubscriptionModel.create({ userId: id, provider: "razorpay", providerSubscriptionId: "sub_voice", planId: "monthly", planName: "Premium", amount: 49900,
     active: true, status: "active", currentStart: new Date(), currentEnd: new Date(Date.now() + 35 * 86400_000) });
-  const attempts = await Promise.allSettled(Array.from({ length: 31 }, () => voice.reserveVoiceAllowance(id, true, 60)));
-  expect(attempts.filter(result => result.status === "fulfilled")).toHaveLength(30);
+  const attempts = await Promise.allSettled(Array.from({ length: 61 }, () => voice.reserveVoiceAllowance(id, true, 60)));
+  expect(attempts.filter(result => result.status === "fulfilled")).toHaveLength(60);
   expect((await users.findById(id).lean())?.freeVoiceNotesUsed).toBe(0);
   await expect(voice.reserveVoiceAllowance(id, false, 10)).resolves.toBeUndefined();
 });
@@ -115,11 +115,38 @@ it("counts Unicode characters rather than UTF-16 code units and fails closed at 
   await expect(policy.reserveSpeechCharacters("other", false, "x")).rejects.toMatchObject({ code: "SPEECH_LIMIT_REACHED" });
 });
 it("gives paid users a separate larger speech budget", async () => {
-  await expect(policy.reserveSpeechCharacters("owner", true, "12345678")).resolves.toBeUndefined();
-  await expect(policy.reserveSpeechCharacters("owner", true, "x")).rejects.toMatchObject({ code: "SPEECH_LIMIT_REACHED" });
+  const owner = new mongoose.Types.ObjectId().toString();
+  await SubscriptionModel.create({ userId: owner, provider: "razorpay", providerSubscriptionId: "sub_speech", planId: "monthly", planName: "Premium", amount: 49900,
+    active: true, status: "active", currentStart: new Date(), currentEnd: new Date(Date.now() + 35 * 86400_000) });
+  await expect(policy.reserveSpeechCharacters(owner, true, "12345678")).resolves.toBeUndefined();
+  await expect(policy.reserveSpeechCharacters(owner, true, "x")).rejects.toMatchObject({ code: "SPEECH_LIMIT_REACHED" });
 });
 it("exposes limits and an exact UTC reset without extending the billing period", () => {
   expect(policy.dailyWindow(new Date("2026-10-17T23:59:59Z"))).toEqual({ day: "2026-10-17", resetsAt: new Date("2026-10-18T00:00:00Z") });
   expect(policy.dailyWindow(new Date("2026-10-18T00:00:00Z")).day).toBe("2026-10-18");
-  expect(policy.fairUsePolicy(true)).toMatchObject({ dailyMessages: 3, dailySpeechCharacters: 8, resetTimezone: "UTC" });
+  expect(policy.fairUsePolicy(true)).toMatchObject({ dailyMessages: 3, dailySpeechCharacters: null, billingPeriodSpeechCharacters: 8, speechAllowancePeriod: "billing_cycle", resetTimezone: "UTC" });
+});
+
+it("caps speech atomically at 10000 Unicode characters and renews only with the paid cycle", async () => {
+  env.TTS_BILLING_PERIOD_CHARACTERS_PREMIUM = 10000;
+  const speaker = new mongoose.Types.ObjectId().toString();
+  const now = Date.now();
+  const record = await SubscriptionModel.create({ userId: speaker, provider: "razorpay", providerSubscriptionId: "sub_speaker", planId: "monthly", planName: "Premium", amount: 49900,
+    active: true, status: "active", currentStart: new Date(now), currentEnd: new Date(now + 35 * 86400_000) });
+  const attempts = await Promise.allSettled(Array.from({ length: 11 }, () => policy.reserveSpeechCharacters(speaker, true, "\u{1F600}".repeat(1000))));
+  expect(attempts.filter(result => result.status === "fulfilled")).toHaveLength(10);
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    vi.setSystemTime(now + 86400_000);
+    await expect(policy.reserveSpeechCharacters(speaker, true, "x")).rejects.toMatchObject({ code: "SPEECH_LIMIT_REACHED" });
+    await SubscriptionModel.updateOne({ _id: record._id }, { $set: { status: "cancelled", currentEnd: new Date(now + 40 * 86400_000) } });
+    await expect(policy.reserveSpeechCharacters(speaker, true, "x")).rejects.toMatchObject({ code: "SPEECH_LIMIT_REACHED" });
+    await SubscriptionModel.updateOne({ _id: record._id }, { $set: { status: "active", currentStart: new Date(now + 35 * 86400_000), currentEnd: new Date(now + 65 * 86400_000) } });
+    vi.setSystemTime(now + 35 * 86400_000);
+    await expect(policy.reserveSpeechCharacters(speaker, true, "new cycle")).resolves.toBeUndefined();
+  } finally { vi.useRealTimers(); }
+});
+
+it("fails closed when Premium speech has no verified billing period", async () => {
+  await expect(policy.reserveSpeechCharacters(new mongoose.Types.ObjectId().toString(), true, "hello")).rejects.toMatchObject({ code: "VOICE_LIMIT_REACHED" });
 });
