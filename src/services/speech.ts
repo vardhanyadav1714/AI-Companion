@@ -1,5 +1,6 @@
 import { env } from "../config/index.js";
 import { AppError } from "../errors/app-error.js";
+import { companionSarvamVoice } from "./companion-voices.js";
 import {
   synthesizeWithSarvam,
   transcribeWithSarvam,
@@ -33,14 +34,14 @@ export async function transcribeUserAudio(
  * expressiveness at ₹3/1k chars); OpenAI gpt-4o-mini-tts is the
  * instructable-emotion alternative.
  */
-export async function synthesizeCompanionSpeech(text: string): Promise<CompanionSpeech> {
+export async function synthesizeCompanionSpeech(text: string, companionId?: string): Promise<CompanionSpeech> {
   if (env.TTS_PROVIDER === "openai") {
     if (!env.OPENAI_TTS_API_KEY.trim()) {
       throw AppError.serviceUnavailable("OpenAI speech synthesis is not configured");
     }
     return synthesizeWithOpenAI(text);
   }
-  return synthesizeWithSarvam(text);
+  return synthesizeWithSarvam(text, companionSarvamVoice(companionId));
 }
 
 async function transcribeWithGroq(audioBase64: string, mimeType: string): Promise<SpeechTranscription> {

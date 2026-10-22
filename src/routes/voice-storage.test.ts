@@ -2,6 +2,7 @@ import Fastify from "fastify";
 import { beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { AppError } from "../errors/app-error.js";
 const speechBudget = vi.hoisted(() => vi.fn());
+const synthesize = vi.hoisted(() => vi.fn());
 vi.mock("../services/fair-use.js", () => ({ reserveSpeechCharacters: speechBudget }));
 const mocks = vi.hoisted(() => ({ save: vi.fn(), remove: vi.fn(), removeMessage: vi.fn(), create: vi.fn(), release: vi.fn(), notify: vi.fn(), consume: vi.fn(), transcribe: vi.fn(), voiceAllowance: vi.fn(), freeVoiceRelease: vi.fn() }));
 vi.mock("../services/reply-notifications.js", () => ({ notifyCompanionReply: mocks.notify }));
@@ -13,11 +14,12 @@ vi.mock("../services/media-storage.js", () => ({ decodeMedia: () => Buffer.alloc
 vi.mock("../services/companion.js", () => ({ generateEvaReply: async () => "hello" }));
 vi.mock("../services/companion-memory.js", () => ({ getRelevantMemories: async () => [], rememberConversationTurn: async () => {} }));
 vi.mock("../services/message-quota.js", () => ({ consumeMessageQuota: mocks.consume, releaseMessageQuota: mocks.release }));
-vi.mock("../services/speech.js", () => ({ transcribeUserAudio: mocks.transcribe, synthesizeCompanionSpeech: async () => ({ audioBase64: "reply", mimeType: "audio/wav" }) }));
+vi.mock("../services/speech.js", () => ({ transcribeUserAudio: mocks.transcribe, synthesizeCompanionSpeech: synthesize }));
 beforeAll(() => { Object.assign(process.env, { MEDIA_STORAGE_ENABLED: "true", MONGODB_URI: "mongodb://localhost/test", MONGODB_DATABASE: "test", JWT_SECRET: "test-secret-that-is-long-enough" }); });
 beforeEach(() => {
   vi.resetAllMocks();
   speechBudget.mockResolvedValue(undefined);
+  synthesize.mockResolvedValue({ audioBase64: "reply", mimeType: "audio/wav" });
   mocks.voiceAllowance.mockResolvedValue(undefined);
   mocks.freeVoiceRelease.mockResolvedValue(undefined);
   mocks.consume.mockResolvedValue({ premium: true });
@@ -92,6 +94,7 @@ it("keeps the reply as text without a second TTS call when speech budget is exha
   const response = await send();
   expect(response.statusCode).toBe(200);
   expect(response.json().data).toMatchObject({ reply: "hello", audio: null, speechLimitReached: true });
+  expect(synthesize).not.toHaveBeenCalled();
   expect(mocks.create.mock.calls[1]![0].metadata.kind).toBe("text");
   expect(mocks.save).toHaveBeenCalledTimes(1);
   expect(mocks.release).not.toHaveBeenCalled();
@@ -100,6 +103,7 @@ it("persists both sides of voice chat while preserving the existing base64 respo
   const response = await send();
   expect(response.statusCode).toBe(200);
   expect(mocks.notify).toHaveBeenCalledWith(expect.objectContaining({ userId: "owner", content: "hello", messageId: "message" }), expect.anything());
+  expect(synthesize).toHaveBeenCalledExactlyOnceWith("hello", "eva");
   expect(response.json().data.audio).toMatchObject({ base64: "reply", media: { id: "507f1f77bcf86cd799439012" } });
   expect(response.json().data.userMessage.media.path).toBe("/api/v1/media/507f1f77bcf86cd799439011");
   expect(response.json().data.assistantMessage.media.path).toBe("/api/v1/media/507f1f77bcf86cd799439012");

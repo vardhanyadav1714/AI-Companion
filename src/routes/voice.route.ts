@@ -107,7 +107,7 @@ export async function registerVoiceRoutes(app: FastifyInstance): Promise<void> {
     let speech: Awaited<ReturnType<typeof synthesizeCompanionSpeech>> | null = null;
     try {
       await reserveSpeechCharacters(authed.auth.userId, usage.premium, reply);
-      speech = await synthesizeCompanionSpeech(reply);
+      speech = await synthesizeCompanionSpeech(reply, companionId);
     } catch (error) {
       if (!(error instanceof AppError) || error.code !== "SPEECH_LIMIT_REACHED") throw error;
     }
