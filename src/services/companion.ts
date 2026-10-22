@@ -10,8 +10,11 @@ import {
 } from "./companion-guardrails.js";
 import type { CompanionMemory } from "./companion-memory.js";
 import { buildUserPromptContext } from "./user-prompt-context.js";
+import type { NamedFacts } from "./conversation-facts.js";
+import { replyQualityIssues } from "./reply-quality.js";
 import { buildCompanionPersonaPrompt, type CompanionPersona } from "./companion-personas.js";
 import {
+  type ConversationPreferences,
   buildNearestLanguageInstruction,
   buildTurnControlPrompt,
   inferResponseLanguageMode,
@@ -34,7 +37,7 @@ type ChatCompletionResponse = {
 };
 
 export type AiUsage = {
-  purpose: "chat" | "script-retry" | "style-retry" | "proactive";
+  purpose: "chat" | "script-retry" | "style-retry" | "quality-retry" | "proactive";
   model: string;
   elapsedMs: number;
   inputTokens: number | null;
@@ -112,7 +115,9 @@ export async function generateEvaReply(
   personalityMode = "natural",
   userName?: string,
   resolvedPersona?: CompanionPersona,
-  onUsage?: AiUsageObserver
+  onUsage?: AiUsageObserver,
+  preferences: ConversationPreferences = {},
+  facts: NamedFacts = {}
 ): Promise<string> {
   const guardrailReply = buildGuardrailReply(content, history);
   if (guardrailReply) return guardrailReply;
@@ -126,7 +131,9 @@ export async function generateEvaReply(
       personalityMode,
       userName,
       resolvedPersona,
-      onUsage
+      onUsage,
+      preferences,
+      facts
     );
   }
   throw AppError.serviceUnavailable("AI replies are temporarily unavailable. Please try again shortly.", {
@@ -142,14 +149,16 @@ async function tryOpenAICompatibleReply(
   personalityMode: string,
   userName?: string,
   resolvedPersona?: CompanionPersona,
-  onUsage?: AiUsageObserver
+  onUsage?: AiUsageObserver,
+  preferences: ConversationPreferences = {},
+  facts: NamedFacts = {}
 ): Promise<string> {
   const languageValue = resolvedPersona?.customData?.language;
   const preferredLanguage = typeof languageValue === "string" ? languageValue : undefined;
   const languageSeed = preferredLanguage === "English" ? "Please reply in English" : preferredLanguage === "Hindi"
     ? "Please reply in Hindi" : preferredLanguage === "Hinglish" ? "Please reply in Hinglish" : null;
-  const mode = inferResponseLanguageMode(languageSeed ?? content, history);
-  const languageInstruction = buildNearestLanguageInstruction(content, history, preferredLanguage);
+  const mode = inferResponseLanguageMode(preferences.language ? content : languageSeed ?? content, history, preferences.language);
+  const languageInstruction = buildNearestLanguageInstruction(content, history, preferredLanguage, preferences);
   const recentHistory = boundedChatHistory(history, env.AI_HISTORY_MESSAGES, env.AI_HISTORY_MAX_CHARACTERS);
   const systemPrompt = [
     baseSystemPrompt,
@@ -157,9 +166,9 @@ async function tryOpenAICompatibleReply(
     buildSafetySystemPrompt(),
     buildCompanionPersonaPrompt(companionId, personalityMode, resolvedPersona)
   ].join("\n\n");
-  const turnContext = buildTurnControlPrompt(content, history);
-  const profileContext: ChatMessage[] = userName?.trim() || memories.length
-    ? [{ role: "user", content: buildUserPromptContext(userName, memories) }]
+  const turnContext = buildTurnControlPrompt(content, history, preferences);
+  const profileContext: ChatMessage[] = userName?.trim() || memories.length || Object.keys(facts).length
+    ? [{ role: "user", content: buildUserPromptContext(userName, memories, facts) }]
     : [];
 
   const messages: ChatMessage[] = [
@@ -177,8 +186,10 @@ async function tryOpenAICompatibleReply(
   }
 
   // Validate the requested response script, not the script of the instruction.
-  const scriptInput = preferredLanguage === "Hindi" ? content : languageSeed ?? content;
-  const correctionFor = (reply: string) => preferredLanguage === "Hindi" && !DEVANAGARI.test(content)
+  const scriptInput = preferences.language && preferences.language !== "match-user"
+    ? `Reply in ${mode === "roman-hinglish" ? "Hinglish" : mode}`
+    : preferredLanguage === "Hindi" ? content : languageSeed ?? content;
+  const correctionFor = (reply: string) => !preferences.language && preferredLanguage === "Hindi" && !DEVANAGARI.test(content)
     ? null : replyScriptCorrection(scriptInput, history, reply);
   const scriptFix = correctionFor(firstReply);
   if (scriptFix) {
@@ -214,6 +225,19 @@ async function tryOpenAICompatibleReply(
   if (
     (replyMatchesLanguageMode(firstReply, mode) && replyMatchesFeminineCompanionVoice(firstReply))
   ) {
+    const issues = env.AI_QUALITY_REPAIR_ENABLED ? replyQualityIssues(firstReply, content, recentHistory, preferences) : [];
+    if (issues.length) {
+      // This branch is reached only when no script/style retry has run.
+      const repaired = polishReply(await requestChatCompletion([
+        ...messages,
+        {role: "assistant", content: firstReply},
+        {role: "system", content: ["Revise the draft once and return only the reply.", ...issues, languageInstruction,
+          "Preserve factual meaning and all safety boundaries. Never invent missing facts or physical-world capabilities. A short reply is sufficient."].join("\n")}
+      ], 0.35, {onUsage, purpose:"quality-retry"}).catch(() => firstReply));
+      if (repaired && !replyViolatesGuardrails(repaired) && !correctionFor(repaired)
+        && replyMatchesLanguageMode(repaired, mode) && replyMatchesFeminineCompanionVoice(repaired)
+        && !replyQualityIssues(repaired, content, recentHistory, preferences).length) return repaired;
+    }
     return firstReply;
   }
 

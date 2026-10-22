@@ -9,6 +9,9 @@ import { ConversationModel } from "../models/conversation.model.js";
 import { MessageModel } from "../models/message.model.js";
 import { contentViolatesGuardrails } from "../services/companion-guardrails.js";
 import { generateEvaReply } from "../services/companion.js";
+import { readNamedFacts, extractNamedFacts } from "../services/conversation-facts.js";
+import { readConversationPreferences, resolveConversationPreferences } from "../services/companion-prompt.js";
+import { saveConversationContext } from "../services/conversation-context.js";
 import { getCompanionReplyStyle } from "../services/companion-personas.js";
 import { getRelevantMemories, rememberConversationTurn } from "../services/companion-memory.js";
 import { withMessageQuota } from "../services/quota-turn.js";
@@ -26,6 +29,7 @@ import { resolveCompanion } from "../services/custom-companions.js";
 type ConversationLike = {
   _id: { toString(): string };
   companionId: string;
+  metadata?: unknown;
 };
 
 const voiceChatSchema = z.object({
@@ -47,7 +51,7 @@ export async function registerVoiceRoutes(app: FastifyInstance): Promise<void> {
     const bytes = decodeMedia(body.audioBase64, body.mimeType);
     const duration = await validateVoiceDuration(bytes, body.mimeType);
     const replyStyle = getCompanionReplyStyle(body.personalityMode);
-    const existingConversationId = body.conversationId
+    const existingConversation = body.conversationId
       ? await ensureConversation(authed.auth.userId, body.conversationId, body.companionId)
       : null;
     const companion = await resolveCompanion(authed.auth.userId, body.companionId);
@@ -64,7 +68,8 @@ export async function registerVoiceRoutes(app: FastifyInstance): Promise<void> {
     if (!usage.premium) onRollback(() => releaseFreeVoiceAllowance(authed.auth.userId));
     speechStarted = true;
     const transcription = await transcribeUserAudio(body.audioBase64, body.mimeType);
-    const conversationId = existingConversationId ?? await createConversation(authed.auth.userId, body.companionId, replyStyle.id);
+    const conversationId = existingConversation ? body.conversationId : await createConversation(authed.auth.userId, body.companionId, replyStyle.id);
+    const preferences = resolveConversationPreferences(transcription.transcript, readConversationPreferences(existingConversation?.metadata));
     const useMemory = !contentViolatesGuardrails(transcription.transcript);
 
     const recent = await MessageModel.find({
@@ -95,7 +100,9 @@ export async function registerVoiceRoutes(app: FastifyInstance): Promise<void> {
         replyStyle.id,
         authed.auth.user?.name,
         companion,
-        usage => request.log.info({ aiUsage: usage }, "AI generation usage")
+        usage => request.log.info({ aiUsage: usage }, "AI generation usage"),
+        preferences,
+        {...readNamedFacts(existingConversation?.metadata), ...extractNamedFacts(transcription.transcript)}
       );
     let speech: Awaited<ReturnType<typeof synthesizeCompanionSpeech>> | null = null;
     try {
@@ -148,6 +155,7 @@ export async function registerVoiceRoutes(app: FastifyInstance): Promise<void> {
         ...(speech ? { audioMimeType: speech.mimeType, sarvamRequestId: speech.requestId } : { speechLimitReached: true })
       }
     });
+    await saveConversationContext(authed.auth.userId, conversationId, transcription.transcript, existingConversation?.metadata, userMessage._id.toString());
     return { conversationId, usage, reply, speech, media, userMessage, assistantMessage, transcription, useMemory };
     });
     if (useMemory) {
@@ -221,7 +229,7 @@ async function ensureConversation(
   userId: string,
   conversationId: string,
   requestedCompanionId: string
-): Promise<string> {
+): Promise<ConversationLike> {
   if (!mongoose.Types.ObjectId.isValid(conversationId)) {
     throw AppError.notFound("Conversation not found");
   }
@@ -239,7 +247,7 @@ async function ensureConversation(
       `This conversation belongs to ${conversationCompanion.name}. Start a new chat to switch companions.`
     );
   }
-  return conversationId;
+  return conversation;
 }
 
 function serializeReplyStyle(replyStyle: ReturnType<typeof getCompanionReplyStyle>) {

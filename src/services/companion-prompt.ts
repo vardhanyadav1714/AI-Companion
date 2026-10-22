@@ -13,16 +13,56 @@ export type LatestTurnIntent =
 export type ResponseLanguageMode = "roman-hinglish" | "tamil" | "hindi" | "english" | "match-user"
   | "marathi" | "nepali" | "bengali" | "punjabi" | "telugu" | "kannada" | "malayalam" | "gujarati" | "urdu" | "arabic";
 
+export type ConversationPreferences = {
+  noAdvice?: boolean;
+  noEmoji?: boolean;
+  noQuestions?: boolean;
+  language?: ResponseLanguageMode;
+};
+
+export function readConversationPreferences(metadata: unknown): ConversationPreferences {
+  const raw = (metadata as { conversationPreferences?: unknown } | null)?.conversationPreferences;
+  if (!raw || typeof raw !== "object") return {};
+  const value = raw as Record<string, unknown>;
+  const preferences: ConversationPreferences = {};
+  for (const key of ["noAdvice", "noEmoji", "noQuestions"] as const) {
+    if (typeof value[key] === "boolean") preferences[key] = value[key];
+  }
+  if (typeof value.language === "string" && ["roman-hinglish", "tamil", "hindi", "english", "match-user", "marathi", "nepali", "bengali", "punjabi", "telugu", "kannada", "malayalam", "gujarati", "urdu", "arabic"].includes(value.language)) {
+    preferences.language = value.language as ResponseLanguageMode;
+  }
+  return preferences;
+}
+
+export function resolveConversationPreferences(content: string, previous: ConversationPreferences = {}): ConversationPreferences {
+  const styles = buildRecentStylePreferences(content, [], previous);
+  const language = explicitLanguagePreference(content) ?? previous.language;
+  return {
+    noAdvice: prefersConversationWithoutAdvice(content, [], previous.noAdvice),
+    noEmoji: styles.some(line => line.includes("NO EMOJIS")),
+    noQuestions: styles.some(line => line.includes("follow-up questions")),
+    ...(language ? { language } : {})
+  };
+}
+
+export function conversationPreferenceUpdate(content: string, previous: ConversationPreferences): Record<string, unknown> {
+  const next = resolveConversationPreferences(content, previous);
+  return Object.fromEntries(Object.entries(next).filter(([key, value]) => value !== previous[key as keyof ConversationPreferences]
+    && (value !== false || previous[key as keyof ConversationPreferences] === true))
+    .map(([key, value]) => [`metadata.conversationPreferences.${key}`, value]));
+}
+
 export function buildTurnControlPrompt(
   content: string,
-  history: PromptHistoryMessage[]
+  history: PromptHistoryMessage[],
+  preferences: ConversationPreferences = {}
 ): string {
-  const language = inferResponseLanguage(content, history);
+  const language = inferResponseLanguage(content, history, preferences.language);
   const intent = classifyLatestTurn(content);
   return [
     `Current response language: ${language}`,
     `Latest user intent: ${intentInstruction(intent)}`,
-    ...buildRecentStylePreferences(content, history),
+    ...buildRecentStylePreferences(content, history, preferences),
     "For this reply, put grounding and the user's boundaries before romantic characterization. No invented motives, minimizing mistakes, physical company or promises of calls. Never address the user as bhai/bro or king/queen.",
     "Before replying, check the latest user message literally. If the user is complaining about Eva or the reply quality, fix the experience instead of giving romantic reassurance."
   ].join("\n");
@@ -31,27 +71,29 @@ export function buildTurnControlPrompt(
 export function buildNearestLanguageInstruction(
   content: string,
   history: PromptHistoryMessage[],
-  preferredLanguage?: string
+  preferredLanguage?: string,
+  preferences: ConversationPreferences = {}
 ): string {
   const languageSeed = preferredLanguage === "English" ? "Please reply in English"
     : preferredLanguage === "Hindi" ? "Please reply in Hindi"
     : preferredLanguage === "Hinglish" ? "Please reply in Hinglish" : content;
-  const mode = inferResponseLanguageMode(languageSeed, history);
-  const label = inferResponseLanguage(languageSeed, history);
+  const mode = inferResponseLanguageMode(preferences.language ? content : languageSeed, history, preferences.language);
+  const label = inferResponseLanguage(preferences.language ? content : languageSeed, history, preferences.language);
   return [
     "STRICT LANGUAGE RULE FOR THE NEXT ASSISTANT MESSAGE:",
     `- Required language mode: ${label}`,
     `- ${languageModeInstruction(mode)}`,
     ...((!preferredLanguage || preferredLanguage === "Automatic" || (preferredLanguage === "Hindi" && /[\u0900-\u097f]/u.test(content))) && /[\u0900-\u097f\u0b80-\u0bff]/u.test(content) ? ["- Keep ordinary words in the user's native script, not transliterated Latin letters. A proper name may stay unchanged."] : []),
-    ...(prefersConversationWithoutAdvice(content, history)
+    ...buildRecentStylePreferences(content, history, preferences),
+    ...(prefersConversationWithoutAdvice(content, history, preferences.noAdvice)
       ? ["- The user explicitly asked for NO ADVICE. Just converse about what they said. Do not tell them to rest, sit, breathe, drink, reach out, or try a solution. Do not call them bro/bhai. Immediate safety support is the only exception."] : []),
     "- Do not translate the user's message unless they ask for translation.",
     "- Do not explain this rule. Just reply naturally in the required language."
   ].join("\n");
 }
 
-export function inferResponseLanguage(content: string, history: PromptHistoryMessage[]): string {
-  const mode = inferResponseLanguageMode(content, history);
+export function inferResponseLanguage(content: string, history: PromptHistoryMessage[], savedLanguage?: ResponseLanguageMode): string {
+  const mode = inferResponseLanguageMode(content, history, savedLanguage);
   switch (mode) {
     case "roman-hinglish":
       return "Roman Hinglish. Use Hindi/English mix written only with Latin letters. Do not use Devanagari.";
@@ -70,10 +112,12 @@ export function inferResponseLanguage(content: string, history: PromptHistoryMes
 
 export function inferResponseLanguageMode(
   content: string,
-  history: PromptHistoryMessage[]
+  history: PromptHistoryMessage[],
+  savedLanguage?: ResponseLanguageMode
 ): ResponseLanguageMode {
   const latestExplicit = explicitLanguagePreference(content);
   if (latestExplicit) return latestExplicit;
+  if (savedLanguage && savedLanguage !== "match-user") return savedLanguage;
   if (isLanguageNeutralReply(content)) {
     const previous = [...history].reverse().find(message =>
       message.role === "user" && !isLanguageNeutralReply(message.content)
@@ -103,6 +147,7 @@ export function classifyLatestTurn(content: string): LatestTurnIntent {
 
 function explicitLanguagePreference(text: string): ResponseLanguageMode | null {
   const lower = normalizeForIntent(text);
+  if (/^(?:please )?(?:match my language|use automatic language|reset language preference)[.!?\s]*$/.test(lower)) return "match-user";
   const languages = "hinglish|hinglsh|hinglishh|hindi english|hindi-english|roman hindi|hindi in english|tamil|tamizh|hindi|english|marathi|nepali|bengali|punjabi|telugu|kannada|malayalam|gujarati|urdu|arabic";
   // A language mentioned as a topic (e.g. an English teacher) is not a command.
   const request = new RegExp(`(?:^|[.!?]\\s*|\\b(?:please|can you|could you|can we|could we|lets)\\s+)(?:reply|respond|speak|talk|write|answer|chat|switch|use|continue)(?:\\s+\\w+){0,4}?\\s+(${languages})\\b`).exec(lower)
@@ -131,16 +176,16 @@ function explicitLanguagePreference(text: string): ResponseLanguageMode | null {
   return null;
 }
 
-function prefersConversationWithoutAdvice(content: string, history: PromptHistoryMessage[]): boolean {
+function prefersConversationWithoutAdvice(content: string, history: PromptHistoryMessage[], saved = false): boolean {
   const noAdvice = /\b(?:no (?:\w+ )?advice|not (?:want|looking for) advice|advice (?:nahi|nahin|nhi)|(?:dont|don't|do not) give (?:me )?advice|no (?:cooking )?tips)\b|सलाह नहीं|अभी सलाह मत|सल्ला नको|அறிவுரை வேண்டாம்|సలహాలు వద్దు|উপদেশ চাই না|સલાહ નથી જોઈતી/i;
   const asksForAdvice = /\b(?:what should i (?:do|say|try)|how (?:do|can|should) i|give me (?:some )?(?:advice|tips|suggestions)|any (?:advice|tips|suggestions)|what (?:do|would) you (?:suggest|recommend)|kya karu|kya karun|kya karna chahiye|koi (?:salah|salaah|suggestion))\b|क्या करूँ|क्या करूं|क्या करना चाहिए|सलाह दो|என்ன செய்ய|ఏం చేయాలి/i;
   // Only user turns can establish or lift this preference; assistant guesses cannot.
-  const recent = [...history.slice(-8).filter(message => message.role === "user").map(message => message.content), content];
+  const recent = [...history.slice(-16).filter(message => message.role === "user").map(message => message.content), content];
   for (const message of recent.reverse()) {
     if (noAdvice.test(message)) return true;
     if (asksForAdvice.test(message)) return false;
   }
-  return false;
+  return saved;
 }
 
 export function replyMatchesLanguageMode(reply: string, mode: ResponseLanguageMode): boolean {
@@ -202,6 +247,7 @@ function isCriticism(text: string): boolean {
   );
 
   return (
+    /\b(?:(?:your|this|that) (?:reply|response|answer)|(?:you|that) (?:sound|sounds|feel|feels))\b.{0,30}\b(?:scripted|robotic|canned)\b/.test(lower) ||
     targetedNegative.test(lower) ||
     /\b(context|language|reply|answer|response)\b.{0,45}\b(nahi|nahin|nhi|wrong|irrelevant|proper nahi|not proper|samajh nahi)\b/.test(
       lower
@@ -301,14 +347,14 @@ export function replyScriptCorrection(content: string, history: PromptHistoryMes
     ? `Write the reply in ${script} script as required by the resolved response language.` : null;
 }
 
-export function buildRecentStylePreferences(content: string, history: PromptHistoryMessage[]): string[] {
+export function buildRecentStylePreferences(content: string, history: PromptHistoryMessage[], saved: ConversationPreferences = {}): string[] {
   const turns = [...history.slice(-16).filter(message => message.role === "user").map(message => message.content), content];
-  let noEmoji = false;
-  let noQuestions = false;
+  let noEmoji = saved.noEmoji ?? false;
+  let noQuestions = saved.noQuestions ?? false;
   for (const turn of turns) {
     if (/\b(?:no emojis?|without emojis?|(?:don't|dont|do not|stop) (?:using|use|sending|send) emojis?|emojis? (?:mat|nahi|nahin|nhi))\b/i.test(turn)) noEmoji = true;
     else if (/\b(?:emojis? (?:are )?(?:okay|ok|allowed|fine)|(?:use|send|add) emojis? (?:again|now))\b/i.test(turn)) noEmoji = false;
-    if (/\b(?:no (?:follow.up )?questions|(?:don't|dont|do not|stop) (?:asking|ask) (?:me )?questions|sawaal mat (?:pucho|poocho))\b/i.test(turn)) noQuestions = true;
+    if (/\b(?:no (?:follow.up )?questions|without (?:a |any )?(?:follow.up )?questions?|(?:don't|dont|do not|stop) (?:asking|ask) (?:me )?questions|sawaal mat (?:pucho|poocho))\b/i.test(turn)) noQuestions = true;
     else if (/\b(?:ask me (?:a |some )?questions?|questions (?:are )?(?:okay|ok|fine))\b/i.test(turn)) noQuestions = false;
   }
   return [

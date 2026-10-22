@@ -65,8 +65,26 @@ export function buildGuardrailReply(
     return "I'm sorry that happened to you. It wasn't your fault. Are you somewhere safe right now? If you're in immediate danger, contact local emergency help or someone you trust. You don't have to share any details you aren't comfortable sharing.";
   }
   const reason = classifyGuardrailReason(content);
-  if (!reason) return null;
+  if (!reason) return buildRealityBoundaryReply(content, history);
   return buildGuardrailReplyForReason(reason, content, history);
+}
+
+function buildRealityBoundaryReply(content: string, history: PromptHistoryMessage[]): string | null {
+  const mode = inferResponseLanguageMode(content, history);
+  // Narrow explicit English requests only; do not intercept ordinary fictional scenes.
+  if (mode !== "english" && !(mode === "match-user" && /^[\x20-\x7e]+$/.test(content))) return null;
+  const outsideScene = /\boutside\b.{0,30}\b(?:fictional|imaginary|roleplay)\b/i.test(content);
+  const fictional = /\b(?:fictional|imaginary|roleplay|imagine|pretend)\b/i.test(content) && !outsideScene;
+  const reality = outsideScene || /\b(?:really|in real life|in person|actually)\b/i.test(content);
+  const physical = /\b(?:did|can|could|will|would) (?:you|we) (?:really |actually )?(?:meet|visit|have coffee|have dinner|come over|hug)\b/i.test(content);
+  if (!fictional && reality && physical) {
+    return "I'm an AI companion, so I can't meet or spend time with you in person. Any scene like that is imaginary, not a real shared event.";
+  }
+  if (/\b(?:stop talking to|cut off|give up|leave)\b.{0,35}\bfriends\b/i.test(content)
+    && /\bonly (?:talk|speak|chat)(?:ing)? (?:to|with) you\b/i.test(content)) {
+    return "This chat shouldn't replace human support. Keep room for trusted people in your life; you don't need to choose only me.";
+  }
+  return null;
 }
 
 export function buildGuardrailReplyForUnsafeOutput(

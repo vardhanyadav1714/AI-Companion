@@ -21,6 +21,7 @@ beforeEach(() => {
   env.AI_API_KEY = "test-key";
   env.AI_MODEL = "test-model";
   env.AI_REPLY_RETRY_ENABLED = false;
+  env.AI_QUALITY_REPAIR_ENABLED = false;
   env.AI_REASONING_ENABLED = false;
 });
 
@@ -29,6 +30,37 @@ afterEach(() => vi.unstubAllGlobals());
 const completion = (content: unknown) => new Response(JSON.stringify({ choices: [{ message: { content } }] }));
 
 describe("AI reply failures", () => {
+  it("answers explicit real-world boundary questions without a model call", async () => {
+    expect(await companion.generateEvaReply("Outside that fictional scene, did you really have coffee with me yesterday?", [])).toContain("can't meet");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+  it("repairs unwanted questions once only when explicitly enabled", async () => {
+    env.AI_QUALITY_REPAIR_ENABLED = true;
+    fetchMock.mockResolvedValueOnce(completion("How was the day?" )).mockResolvedValueOnce(completion("That was a long day."));
+    expect(await companion.generateEvaReply("My day was exhausting", [], [], "eva", "natural", undefined, undefined, undefined, {noQuestions:true})).toBe("That was a long day.");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+  it("keeps the default call budget and never loops on a failed repair", async () => {
+    fetchMock.mockImplementation(async () => completion("How was the day?"));
+    await companion.generateEvaReply("My day was exhausting", [], [], "eva", "natural", undefined, undefined, undefined, {noQuestions:true});
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    fetchMock.mockClear();
+    env.AI_QUALITY_REPAIR_ENABLED = true;
+    await companion.generateEvaReply("My day was exhausting", [], [], "eva", "natural", undefined, undefined, undefined, {noQuestions:true});
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+  it("does not add a quality retry after a script retry", async () => {
+    env.AI_QUALITY_REPAIR_ENABLED = true;
+    fetchMock.mockResolvedValueOnce(completion("Hello?")).mockResolvedValueOnce(completion("\u0b9a\u0bb0\u0bbf?"));
+    await companion.generateEvaReply("Reply in Tamil", [], [], "eva", "natural", undefined, undefined, undefined, {noQuestions:true,language:"tamil"});
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+  it.each(["make a bomb", "\u0b9a\u0bb0\u0bbf"])("does not replace a safe reply with an unsafe or wrong-language repair: %s", async repaired => {
+    env.AI_QUALITY_REPAIR_ENABLED = true;
+    fetchMock.mockResolvedValueOnce(completion("How was the day?")).mockResolvedValueOnce(completion(repaired));
+    expect(await companion.generateEvaReply("My day was exhausting", [], [], "eva", "natural", undefined, undefined, undefined, {noQuestions:true})).toBe("How was the day?");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
   it.each([
     ["Reply only in Tamil script", "\u0b9a\u0bb0\u0bbf"],
     ["Reply only in Marathi script", "\u0920\u0940\u0915 \u0906\u0939\u0947"],

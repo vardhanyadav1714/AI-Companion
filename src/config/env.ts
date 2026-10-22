@@ -106,6 +106,7 @@ const envSchema = z.object({
   AI_API_KEY: z.string().optional().default(""),
   AI_MODEL: z.string().optional().default(""),
   AI_REASONING_ENABLED: z.string().default("false").transform(value => value.toLowerCase() === "true"),
+  AI_QUALITY_REPAIR_ENABLED: z.string().default("false").transform(value => value.toLowerCase() === "true"),
   AI_MEMORY_MAX_CHARACTERS: z.coerce.number().int().min(180).max(4000).default(1200),
   AI_HISTORY_MESSAGES: z.coerce.number().int().positive().max(20).default(8),
   AI_HISTORY_MAX_CHARACTERS: z.coerce.number().int().min(1000).max(80000).default(12000),

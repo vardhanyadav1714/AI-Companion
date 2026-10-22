@@ -8,11 +8,15 @@ vi.mock("../models/user-profile.model.js", () => ({ UserProfileModel: {
 } }));
 vi.mock("../models/user.model.js", () => ({ UserModel: { findByIdAndUpdate: mocks.user } }));
 vi.mock("../services/companion-memory.js", () => ({ syncProfileMemory: mocks.memory }));
-beforeAll(() => {
+beforeAll(async () => {
   process.env.JWT_SECRET = "test-secret-that-is-long-enough";
   process.env.MONGODB_URI = "mongodb://localhost:27017/test";
   process.env.MONGODB_DATABASE = "test";
-});
+  // Load the city dataset and route dependencies before individual test timers.
+  const server = await app();
+  await server.ready();
+  await server.close();
+}, 30_000);
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.auth.mockResolvedValue({ auth: { userId: "account-a", user: { name: "Test" } } });

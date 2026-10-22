@@ -42,6 +42,18 @@ describe("resolved response scripts and recent style preferences", () => {
 });
 
 describe("companion prompt controls", () => {
+  it("retains no-advice beyond four exchanges but permits explicit advice requests", () => {
+    const history = [{role: "user" as const, content: "No advice please"},
+      ...Array.from({length: 10}, (_, i) => ({role: i % 2 ? "user" as const : "assistant" as const, content: "okay"}))];
+    expect(buildNearestLanguageInstruction("I had a long day", history)).toContain("NO ADVICE");
+    expect(buildNearestLanguageInstruction("What should I do?", history)).not.toContain("NO ADVICE");
+    expect(buildNearestLanguageInstruction("Hello", [...history, ...history.slice(1)])).not.toContain("NO ADVICE");
+  });
+  it("recognizes singular no-question requests and permits revocation", () => {
+    const history = [{role: "user" as const, content: "Just talk without a question"}];
+    expect(buildRecentStylePreferences("okay", history).join(" ")).toContain("follow-up questions");
+    expect(buildRecentStylePreferences("ask me a question", history)).toEqual([]);
+  });
   it.each(["My English teacher called my story dramatic.", "I speak English at work.", "The Tamil film was great.", "I am learning Hindi."])("does not mistake a language topic for a switch request: %s", content => {
     expect(classifyLatestTurn(content)).not.toBe("language_switch");
     expect(inferResponseLanguageMode(content, [])).toBe("english");

@@ -9,6 +9,9 @@ import { ConversationModel } from "../models/conversation.model.js";
 import { MessageModel } from "../models/message.model.js";
 import { contentViolatesGuardrails } from "../services/companion-guardrails.js";
 import { generateEvaReply } from "../services/companion.js";
+import { readNamedFacts, extractNamedFacts } from "../services/conversation-facts.js";
+import { readConversationPreferences, resolveConversationPreferences } from "../services/companion-prompt.js";
+import { saveConversationContext } from "../services/conversation-context.js";
 import { getCompanionReplyStyle } from "../services/companion-personas.js";
 import { getRelevantMemories, rememberConversationTurn } from "../services/companion-memory.js";
 import { withMessageQuota } from "../services/quota-turn.js";
@@ -108,6 +111,8 @@ export async function registerConversationRoutes(app: FastifyInstance): Promise<
       );
     }
     const companionId = conversation.companionId;
+    const savedPreferences = readConversationPreferences(conversation.metadata);
+    const preferences = resolveConversationPreferences(body.content, savedPreferences);
     const claim = await claimChatRequest(authed.auth.userId, body.requestId, { conversationId, content: body.content,
       companionId, personalityMode: body.personalityMode, mediaId: body.mediaId });
     if (claim?.response) return success(claim.response);
@@ -145,7 +150,9 @@ export async function registerConversationRoutes(app: FastifyInstance): Promise<
         replyStyle.id,
         authed.auth.user?.name,
         requestedCompanion,
-        usage => request.log.info({ aiUsage: usage }, "AI generation usage")
+        usage => request.log.info({ aiUsage: usage }, "AI generation usage"),
+        preferences,
+        {...readNamedFacts(conversation.metadata), ...extractNamedFacts(body.content)}
       );
     const userMessageId = new mongoose.Types.ObjectId();
     onRollback(() => MessageModel.deleteOne({ _id: userMessageId, userId: authed.auth.userId }).exec());
@@ -174,6 +181,7 @@ export async function registerConversationRoutes(app: FastifyInstance): Promise<
         replyStyle: serializeReplyStyle(replyStyle)
       }
     });
+    await saveConversationContext(authed.auth.userId, conversationId, body.content, conversation.metadata, userMessage._id.toString());
     return { usage, reply, userMessage, assistantMessage };
     });
     if (useMemory) {

@@ -22,7 +22,8 @@ import {
   getCompanionPersona,
   getCompanionReplyStyle
 } from "./companion-personas.js";
-import { buildNearestLanguageInstruction, inferResponseLanguageMode, replyMatchesLanguageMode } from "./companion-prompt.js";
+import { buildNearestLanguageInstruction, inferResponseLanguageMode, replyMatchesLanguageMode, readConversationPreferences, type ConversationPreferences } from "./companion-prompt.js";
+import { readNamedFacts, type NamedFacts } from "./conversation-facts.js";
 import { sendPushToUser, pushErrorCode } from "./notifications.js";
 import { beginUserOperation, finishUserOperation } from "./user-operation.js";
 
@@ -223,6 +224,8 @@ async function sendProactiveMessageToUser(
       inactiveHours: Math.round(elapsedHours(now, conversation.lastMessageAt)),
       history,
       memories,
+      preferences: readConversationPreferences(conversation.metadata),
+      facts: readNamedFacts(conversation.metadata),
       onUsage: usage => logger.info({ aiUsage: usage }, "AI generation usage")
     });
     if (!content) {
@@ -304,6 +307,8 @@ async function sendProactiveMessageToUser(
 }
 
 export async function generateProactiveReply(input: {
+  facts?: NamedFacts;
+  preferences?: ConversationPreferences;
   onUsage?: AiUsageObserver;
   companionId: string;
   personalityMode: string;
@@ -323,6 +328,8 @@ export async function generateProactiveReply(input: {
 }
 
 async function tryAiProactiveReply(input: {
+  facts?: NamedFacts;
+  preferences?: ConversationPreferences;
   onUsage?: AiUsageObserver;
   companionId: string;
   personalityMode: string;
@@ -364,10 +371,10 @@ async function tryAiProactiveReply(input: {
   const reply = await requestChatCompletion(
     [
       { role: "system", content: systemPrompt },
-      ...(input.memories.length ? [{ role: "user" as const, content: buildUserPromptContext(undefined, input.memories) }] : []),
+      ...(input.memories.length || Object.keys(input.facts ?? {}).length ? [{ role: "user" as const, content: buildUserPromptContext(undefined, input.memories, input.facts) }] : []),
       ...boundedChatHistory(input.history, env.AI_HISTORY_MESSAGES, env.AI_HISTORY_MAX_CHARACTERS),
-      { role: "system", content: buildNearestLanguageInstruction(lastUserContent, input.history) },
-      { role: "system", content: task }
+      { role: "system", content: task },
+      { role: "system", content: buildNearestLanguageInstruction(lastUserContent, input.history, undefined, input.preferences) }
     ],
     0.8, { purpose: "proactive", onUsage: input.onUsage }
   );
@@ -377,7 +384,7 @@ async function tryAiProactiveReply(input: {
   if (!cleaned || cleaned.length > MAX_PROACTIVE_REPLY_CHARS) return null;
   if (cleaned === "SKIP") return null;
   if (replyViolatesGuardrails(cleaned)) return null;
-  const mode = inferResponseLanguageMode(lastUserContent, input.history);
+  const mode = inferResponseLanguageMode(lastUserContent, input.history, input.preferences?.language);
   if (!replyMatchesLanguageMode(cleaned, mode)) return null;
   const normalize = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
   if (input.history.some(message => message.role === "assistant" && normalize(message.content) === normalize(cleaned))) return null;

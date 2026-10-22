@@ -38,7 +38,9 @@ describe("natural proactive messages", () => {
     const messages = JSON.parse(fetchMock.mock.calls[0]![1].body).messages;
     expect(messages.filter((message: { role: string }) => message.role === "user")).toEqual([input.history[0]]);
     expect(messages.at(-1).role).toBe("system");
-    expect(messages.at(-1).content).toContain("A question is optional");
+    expect(messages.at(-2).role).toBe("system");
+    expect(messages.at(-2).content).toContain("A question is optional");
+    expect(messages.at(-1).content).toContain("Required language mode");
     expect(messages.at(-1).content).not.toContain("Tester has not messaged");
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
