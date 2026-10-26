@@ -378,6 +378,7 @@ async function requestMemoryService<T>(
   try {
     const response = await fetch(`${baseUrl}${path}`, {
       method,
+      redirect: "error",
       headers: {
         Accept: "application/json",
         "Content-Type": "application/json",
