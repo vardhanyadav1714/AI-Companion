@@ -25,6 +25,7 @@ const envSchema = z.object({
     .default("false")
     .transform((value) => value.toLowerCase() === "true"),
   TRUST_PROXY_CIDRS: z.string().default(""),
+  WEB_PROXY_KEY: z.string().min(32).or(z.literal("")).default(""),
   LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"]).default("info"),
   PUBLIC_API_BASE_URL: z.union([z.string().url(), z.literal("")]).default(""),
   MEDIA_STORAGE_ENABLED: z.string().default("false").transform(value => value === "true"),

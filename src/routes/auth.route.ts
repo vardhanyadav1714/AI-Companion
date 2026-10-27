@@ -27,6 +27,7 @@ import {
   type UserLike
 } from "../services/users.js";
 import { success } from "../utils/api-response.js";
+import { forwardedClientIp } from "../utils/client-ip.js";
 
 const emailStartSchema = z.object({
   email: z.string().email(),
@@ -58,7 +59,7 @@ const signInCodeFilter = (email: string) => ({
 });
 
 export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
-  app.post("/email/start", { config: { rateLimit: { max: 5, timeWindow: "1 minute", keyGenerator: (r: FastifyRequest) => r.ip } } }, async (request) => {
+  app.post("/email/start", { config: { rateLimit: { max: 5, timeWindow: "1 minute", keyGenerator: (r: FastifyRequest) => forwardedClientIp(r, env.WEB_PROXY_KEY) } } }, async (request) => {
     const body = emailStartSchema.parse(request.body);
     const email = body.email.trim().toLowerCase();
 
@@ -91,7 +92,7 @@ export async function registerAuthRoutes(app: FastifyInstance): Promise<void> {
     });
   });
 
-  app.post("/email/verify", { config: { rateLimit: { max: 20, timeWindow: "1 minute", keyGenerator: (r: FastifyRequest) => r.ip } } }, async (request) => {
+  app.post("/email/verify", { config: { rateLimit: { max: 20, timeWindow: "1 minute", keyGenerator: (r: FastifyRequest) => forwardedClientIp(r, env.WEB_PROXY_KEY) } } }, async (request) => {
     const body = emailVerifySchema.parse(request.body);
     const email = body.email.trim().toLowerCase();
     const codeRecord = await consumeEmailCode(email, body.code, "sign_in");
