@@ -1,5 +1,5 @@
 import Fastify from "fastify";
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyRequest } from "fastify";
 import { randomUUID } from "node:crypto";
 
 import { env } from "./config/index.js";
@@ -10,17 +10,22 @@ import type { AuthenticatedRequest } from "./middleware/auth.js";
 import { finishUserOperation } from "./services/user-operation.js";
 import { requestLogFields } from "./utils/request-log.js";
 import { trustedProxySetting } from "./utils/trusted-proxies.js";
+import { forwardedClientIp } from "./utils/client-ip.js";
 
 export async function buildApp(): Promise<FastifyInstance> {
   const app = Fastify({
     trustProxy: trustedProxySetting(env.TRUST_PROXY_CIDRS, env.TRUST_PROXY, env.NODE_ENV === "production"),
     logger: {
       level: env.LOG_LEVEL,
-      serializers: { req: requestLogFields },
+      serializers: { req: (request: FastifyRequest) => requestLogFields({
+        id: request.id, method: request.method, url: request.url, hostname: request.hostname,
+        ip: forwardedClientIp(request, env.WEB_PROXY_KEY)
+      }) },
       redact: {
         paths: [
           "req.headers.authorization",
           "req.headers.cookie",
+          "req.headers.x-eva-proxy-key",
           "res.headers.set-cookie",
           "*.password",
           "*.token",

@@ -6,6 +6,7 @@ import type { FastifyInstance, FastifyRequest } from "fastify";
 
 import { env } from "../config/index.js";
 import { verifyAccessToken } from "../services/tokens.js";
+import { forwardedClientIp } from "../utils/client-ip.js";
 
 function parseCorsOrigins(rawOrigin: string): string[] {
   return rawOrigin
@@ -40,8 +41,8 @@ function rateLimitKey(request: FastifyRequest): string {
     try {
       return `user:${verifyAccessToken(token).sub}`;
     } catch {
-      return `ip:${request.ip}`;
+      return `ip:${forwardedClientIp(request, env.WEB_PROXY_KEY)}`;
     }
   }
-  return `ip:${request.ip}`;
+  return `ip:${forwardedClientIp(request, env.WEB_PROXY_KEY)}`;
 }

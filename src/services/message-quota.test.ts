@@ -69,6 +69,14 @@ it("rejects exhausted premium fair use without consuming a free message", async 
   expect(mocks.claim).not.toHaveBeenCalled();
 });
 
+it("does not consume free quota while a paid renewal cannot be verified", async () => {
+  const unavailable = Object.assign(new Error("Paid membership verification is temporarily unavailable"), { statusCode: 503 });
+  mocks.entitlement.mockRejectedValueOnce(unavailable);
+  await expect(quota.consumeMessageQuota("user-1")).rejects.toBe(unavailable);
+  expect(mocks.claim).not.toHaveBeenCalled();
+  expect(fairUseMocks.reserve).not.toHaveBeenCalled();
+});
+
 it("only decrements a positive counter when refunding a failed free reply", async () => {
   await quota.releaseMessageQuota("user-1", { premium: false, freeUsed: 1, freeLimit: 10, freeRemaining: 9 });
   expect(mocks.update).toHaveBeenCalledWith({ _id: "user-1", freeMessagesUsed: { $gt: 0 } }, { $inc: { freeMessagesUsed: -1 } });
