@@ -5,7 +5,8 @@ import type { UserOperationModel } from "../models/user-operation.model.js";
 import type { deleteAccountData } from "./account-deletion.js";
 import { MongoMemoryServer } from "mongodb-memory-server";
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
-const mocks = vi.hoisted(() => ({ media: vi.fn(), memory: vi.fn() }));
+const mocks = vi.hoisted(() => ({ media: vi.fn(), memory: vi.fn(), journal: vi.fn() }));
+vi.mock("./recovery-journal.js", () => ({ recordDeletionForRecovery: mocks.journal }));
 vi.mock("./media-storage.js", () => ({ deleteMediaForUser: mocks.media }));
 vi.mock("./companion-memory.js", () => ({ deleteMemoriesForUser: mocks.memory }));
 let mongo: MongoMemoryServer;
@@ -25,6 +26,7 @@ beforeAll(async () => {
 beforeEach(async () => {
   for (const collection of Object.values(mongoose.connection.collections)) await collection.deleteMany({});
   vi.resetAllMocks(); mocks.media.mockResolvedValue(undefined);
+  mocks.journal.mockResolvedValue(undefined);
   mocks.memory.mockResolvedValue({ localDeleted: 0, external: { attempted: true, deleted: 0, failed: 0 } });
 });
 afterAll(async () => { await mongoose.disconnect(); await mongo?.stop(); });
@@ -60,4 +62,11 @@ it("deletes private character definitions along with the account", async () => {
     traits: ["Caring"], language: "Automatic", conversationStyle: "natural" });
   await deletion(record._id.toString());
   expect(await CustomCompanionModel.countDocuments({ userId: record._id })).toBe(0);
+});
+it("retains the blocked account and stops cleanup if independent deletion recording fails", async () => {
+  const record=await user();mocks.journal.mockRejectedValueOnce(Error('JournalUnavailable'));
+  await expect(deletion(record._id.toString())).rejects.toThrow('JournalUnavailable');
+  expect((await User.findById(record._id))?.deletionRequestedAt).toBeTruthy();
+  expect(await Session.countDocuments({userId:record._id})).toBe(0);
+  expect(mocks.media).not.toHaveBeenCalled();expect(mocks.memory).not.toHaveBeenCalled();
 });

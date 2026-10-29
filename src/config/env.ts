@@ -35,6 +35,9 @@ const envSchema = z.object({
   MEDIA_S3_ACCESS_KEY_ID: z.string().default(""),
   MEDIA_S3_SECRET_ACCESS_KEY: z.string().default(""),
   MEDIA_MAX_BYTES: z.coerce.number().int().min(1024).max(20 * 1024 * 1024).default(10 * 1024 * 1024),
+  RECOVERY_SERVICE_URL: z.union([z.string().url(), z.literal("")]).default(""),
+  RECOVERY_SERVICE_KEY: z.string().default(""),
+  RECOVERY_DELETION_JOURNAL_REQUIRED: z.string().default("false").transform(value => value === "true"),
 
   MONGODB_URI: z.string().min(1, "MONGODB_URI is required"),
   MONGODB_DATABASE: z.string().min(1, "MONGODB_DATABASE is required"),

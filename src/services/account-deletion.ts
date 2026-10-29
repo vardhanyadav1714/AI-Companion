@@ -17,6 +17,7 @@ import { deleteMediaForUser } from "./media-storage.js";
 import { AuthSessionModel } from "../models/auth-session.model.js";
 import { UserOperationModel } from "../models/user-operation.model.js";
 import { CustomCompanionModel } from "../models/custom-companion.model.js";
+import { recordDeletionForRecovery } from "./recovery-journal.js";
 
 export type AccountDeletionResult = {
   userId: string;
@@ -46,6 +47,7 @@ export async function deleteAccountData(
   // Disable new sessions and authenticated writes before cross-service cleanup.
   await UserModel.updateOne({ _id: userId }, { $set: { deletionRequestedAt: new Date() } });
   await AuthSessionModel.deleteMany({ userId });
+  await recordDeletionForRecovery(userId);
   if (await UserOperationModel.exists({ userId, expiresAt: { $gt: new Date() } })) {
     throw AppError.serviceUnavailable("Your account is blocked for deletion. A previous request is finishing; please retry deletion in a few minutes.");
   }
