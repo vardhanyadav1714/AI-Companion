@@ -88,7 +88,9 @@ export async function transcribeWithSarvam(
   };
 }
 
-export async function synthesizeWithSarvam(text: string, speaker = env.SARVAM_TTS_SPEAKER): Promise<SarvamSpeech> {
+export async function synthesizeWithSarvam(
+  text: string, speaker = env.SARVAM_TTS_SPEAKER, languageCode = env.SARVAM_TTS_LANGUAGE_CODE
+): Promise<SarvamSpeech> {
   ensureSarvamConfigured();
 
   const response = await fetch(`${sarvamBaseUrl()}/text-to-speech`, {
@@ -99,7 +101,7 @@ export async function synthesizeWithSarvam(text: string, speaker = env.SARVAM_TT
     },
     body: JSON.stringify({
       text: text.slice(0, 2400),
-      language_code: env.SARVAM_TTS_LANGUAGE_CODE,
+      language_code: languageCode,
       speaker,
       model: env.SARVAM_TTS_MODEL,
       speech_sample_rate: env.SARVAM_TTS_SAMPLE_RATE,

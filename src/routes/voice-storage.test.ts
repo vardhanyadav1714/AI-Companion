@@ -103,7 +103,7 @@ it("persists both sides of voice chat while preserving the existing base64 respo
   const response = await send();
   expect(response.statusCode).toBe(200);
   expect(mocks.notify).toHaveBeenCalledWith(expect.objectContaining({ userId: "owner", content: "hello", messageId: "message" }), expect.anything());
-  expect(synthesize).toHaveBeenCalledExactlyOnceWith("hello", "eva");
+  expect(synthesize).toHaveBeenCalledExactlyOnceWith("hello", "eva", "english");
   expect(response.json().data.audio).toMatchObject({ base64: "reply", media: { id: "507f1f77bcf86cd799439012" } });
   expect(response.json().data.userMessage.media.path).toBe("/api/v1/media/507f1f77bcf86cd799439011");
   expect(response.json().data.assistantMessage.media.path).toBe("/api/v1/media/507f1f77bcf86cd799439012");

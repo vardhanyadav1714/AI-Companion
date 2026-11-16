@@ -10,7 +10,7 @@ import { MessageModel } from "../models/message.model.js";
 import { contentViolatesGuardrails } from "../services/companion-guardrails.js";
 import { generateEvaReply } from "../services/companion.js";
 import { readNamedFacts, extractNamedFacts } from "../services/conversation-facts.js";
-import { readConversationPreferences, resolveConversationPreferences } from "../services/companion-prompt.js";
+import { inferResponseLanguageMode, readConversationPreferences, resolveConversationPreferences } from "../services/companion-prompt.js";
 import { saveConversationContext } from "../services/conversation-context.js";
 import { getCompanionReplyStyle } from "../services/companion-personas.js";
 import { getRelevantMemories, rememberConversationTurn } from "../services/companion-memory.js";
@@ -107,7 +107,7 @@ export async function registerVoiceRoutes(app: FastifyInstance): Promise<void> {
     let speech: Awaited<ReturnType<typeof synthesizeCompanionSpeech>> | null = null;
     try {
       await reserveSpeechCharacters(authed.auth.userId, usage.premium, reply);
-      speech = await synthesizeCompanionSpeech(reply, companionId);
+      speech = await synthesizeCompanionSpeech(reply, companionId, inferResponseLanguageMode(transcription.transcript, history, preferences.language));
     } catch (error) {
       if (!(error instanceof AppError) || error.code !== "SPEECH_LIMIT_REACHED") throw error;
     }
